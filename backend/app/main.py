@@ -24,13 +24,15 @@ async def lifespan(_app: FastAPI):
     yield
 
 
+is_prod = settings.environment.lower() == "production" and not settings.debug
+
 app = FastAPI(
     title=settings.app_name,
     version=settings.app_version,
     description="JanAdhikar — Independent AI-powered citizen assistance platform for India.",
-    docs_url="/api/docs",
-    redoc_url="/api/redoc",
-    openapi_url="/api/openapi.json",
+    docs_url=None if is_prod else "/api/docs",
+    redoc_url=None if is_prod else "/api/redoc",
+    openapi_url=None if is_prod else "/api/openapi.json",
     lifespan=lifespan,
 )
 
@@ -53,6 +55,12 @@ async def security_headers_middleware(request: Request, call_next):
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'"
     )
+    if settings.environment.lower() == "production":
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    path = request.url.path
+    if path.startswith(f"{settings.api_v1_prefix}/auth") or path.startswith(f"{settings.api_v1_prefix}/users"):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+        response.headers["Pragma"] = "no-cache"
     return response
 
 

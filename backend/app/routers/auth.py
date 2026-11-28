@@ -933,7 +933,10 @@ def google_oauth_callback(
     google: GoogleVerifierBackend = Depends(get_google_oauth_service),
 ):
     state_payload = google.verify_oauth_state(payload.state)
-    cb_uri = payload.redirect_uri or state_payload.get("redirect_uri")
+    state_cb = state_payload.get("redirect_uri")
+    if payload.redirect_uri and state_cb and payload.redirect_uri.strip() != state_cb:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="OAuth redirect URI mismatch.")
+    cb_uri = state_cb or payload.redirect_uri
     identity = google.exchange_code_for_identity(payload.code, redirect_uri=cb_uri)
     return _handle_google_identity(
         db,

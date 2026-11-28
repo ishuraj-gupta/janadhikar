@@ -27,7 +27,8 @@ interface AppContextValue {
   setHighContrast: (v: boolean) => void;
   user: AuthUser | null;
   accessToken: string | null;
-  setAuthSession: (user: AuthUser | null, accessToken: string | null, refreshToken?: string | null) => void;
+  authReady: boolean;
+  setAuthSession: (user: AuthUser | null, accessToken?: string | null, refreshToken?: string | null) => void;
   logout: () => Promise<void>;
   t: (typeof UI_TEXT)["en"] | (typeof UI_TEXT)["hi"];
 }
@@ -39,7 +40,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [stateCode, setStateCodeState] = useState<string>("");
   const [highContrast, setHighContrastState] = useState(false);
   const [user, setUser] = useState<AuthUser | null>(null);
+  // Keep accessToken in React memory only (never persist JWTs in localStorage!)
   const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [authReady, setAuthReady] = useState(false);
 
   useEffect(() => {
     try {
@@ -49,15 +52,38 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (savedState) setStateCodeState(savedState);
       const savedContrast = localStorage.getItem("ja_contrast") === "1";
       setHighContrastState(savedContrast);
-      const savedToken = localStorage.getItem("ja_access_token");
-      const savedUser = localStorage.getItem("ja_user");
-      if (savedToken && savedUser) {
-        setAccessToken(savedToken);
-        setUser(JSON.parse(savedUser));
-      }
+      // Clean up any legacy token storage keys
+      localStorage.removeItem("ja_access_token");
+      localStorage.removeItem("ja_refresh_token");
+      localStorage.removeItem("ja_user");
     } catch {
       // ignore storage errors
     }
+
+    // Hydrate authenticated session silently via HttpOnly cookie + CSRF cookie
+    const hasCsrf = typeof document !== "undefined" && document.cookie.includes("ja_csrf_token=");
+    if (!hasCsrf) {
+      setAuthReady(true);
+      return;
+    }
+
+    apiFetch("/users/me")
+      .then((me) => {
+        if (me?.user) setUser(me.user);
+      })
+      .catch(async () => {
+        try {
+          const refreshed = await apiFetch("/auth/refresh", { method: "POST", body: JSON.stringify({}) });
+          if (refreshed?.user) {
+            setUser(refreshed.user);
+            setAccessToken(refreshed.access_token || null);
+          }
+        } catch {
+          setUser(null);
+          setAccessToken(null);
+        }
+      })
+      .finally(() => setAuthReady(true));
   }, []);
 
   useEffect(() => {
@@ -90,25 +116,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } catch {}
   };
 
-  const setAuthSession = (u: AuthUser | null, token: string | null, refresh?: string | null) => {
+  const setAuthSession = (u: AuthUser | null, token: string | null = null) => {
     setUser(u);
     setAccessToken(token);
-    try {
-      if (u && token) {
-        localStorage.setItem("ja_user", JSON.stringify(u));
-        localStorage.setItem("ja_access_token", token);
-        if (refresh) localStorage.setItem("ja_refresh_token", refresh);
-      } else {
-        localStorage.removeItem("ja_user");
-        localStorage.removeItem("ja_access_token");
-        localStorage.removeItem("ja_refresh_token");
-      }
-    } catch {}
   };
 
   const logout = async () => {
     const token = accessToken;
-    setAuthSession(null, null, null);
+    setAuthSession(null, null);
     try {
       await apiFetch("/auth/logout", { method: "POST", token });
     } catch {
@@ -127,6 +142,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setHighContrast,
         user,
         accessToken,
+        authReady,
         setAuthSession,
         logout,
         t: UI_TEXT[lang],

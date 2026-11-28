@@ -7,7 +7,7 @@ import { useApp } from "@/context/AppContext";
 import { apiFetch } from "@/lib/api";
 
 export default function AdminDashboardPage() {
-  const { user, accessToken } = useApp();
+  const { user, accessToken, authReady } = useApp();
   const [analytics, setAnalytics] = useState<any>(null);
   const [reviews, setReviews] = useState<any[]>([]);
   const [reports, setReports] = useState<any[]>([]);
@@ -25,7 +25,7 @@ export default function AdminDashboardPage() {
   const [evidenceUrl, setEvidenceUrl] = useState("https://www.india.gov.in");
 
   const loadAll = async () => {
-    if (!accessToken || !user || user.role === "citizen") return;
+    if (!user || user.role === "citizen") return;
     try {
       const [an, rv] = await Promise.all([
         apiFetch("/admin/analytics", { token: accessToken }),
@@ -43,11 +43,17 @@ export default function AdminDashboardPage() {
   };
 
   useEffect(() => {
-    loadAll();
+    if (authReady) {
+      loadAll();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accessToken, user?.role]);
+  }, [authReady, accessToken, user?.role]);
 
-  if (!user || !accessToken || user.role === "citizen") {
+  if (!authReady) {
+    return <div className="max-w-3xl mx-auto px-4 py-14 text-center text-sm text-muted">Verifying administrative access...</div>;
+  }
+
+  if (!user || user.role === "citizen") {
     return (
       <div className="max-w-3xl mx-auto px-4 py-14 text-center space-y-4">
         <ShieldCheck className="w-10 h-10 text-secondary mx-auto" />

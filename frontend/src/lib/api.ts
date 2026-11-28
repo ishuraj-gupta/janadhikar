@@ -12,6 +12,13 @@ function getCookie(name: string): string | null {
   return match ? decodeURIComponent(match[1]) : null;
 }
 
+function resolveBaseUrl(): string {
+  if (typeof window !== "undefined") {
+    return "/api/v1";
+  }
+  return (process.env.INTERNAL_API_URL || API_BASE).replace(/\/+$/, "");
+}
+
 export async function apiFetch<T = any>(path: string, options: ApiOptions = {}): Promise<T> {
   const { token, headers, ...rest } = options;
   const mergedHeaders: Record<string, string> = {
@@ -29,7 +36,7 @@ export async function apiFetch<T = any>(path: string, options: ApiOptions = {}):
     }
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
+  const res = await fetch(`${resolveBaseUrl()}${path}`, {
     ...rest,
     headers: mergedHeaders,
     credentials: "include",

@@ -60,6 +60,13 @@ def ai_chat(
     conv = None
     if payload.conversation_id:
         conv = db.query(Conversation).filter(Conversation.id == payload.conversation_id).first()
+        if not conv:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
+        if conv.user_id is not None:
+            if user is None or conv.user_id != user.id:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
+        elif conv.session_token_hash != ip_hash:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
 
     if not conv:
         st_id = None
@@ -378,7 +385,11 @@ def ai_draft(
     }
 
 
-@router.post("/feedback", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/feedback",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(enforce_rate_limit("ai_feedback", 20))],
+)
 def ai_feedback(
     payload: AIFeedbackRequest,
     user: User | None = Depends(get_current_user_optional),

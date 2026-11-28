@@ -65,6 +65,9 @@ def create_knowledge(
     if not src:
         src = db.query(OfficialSource).first()
 
+    if not payload.evidence_url.strip().lower().startswith("https://"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Evidence URL must use HTTPS.")
+
     st_id = None
     if payload.state_code:
         st = db.query(State).filter(State.code == payload.state_code.upper()).first()
@@ -124,6 +127,8 @@ def update_knowledge(
     if payload.body_hi is not None:
         art.body_hi = payload.body_hi.strip()
     if payload.evidence_url is not None:
+        if not payload.evidence_url.strip().lower().startswith("https://"):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Evidence URL must use HTTPS.")
         art.evidence_url = payload.evidence_url.strip()
     art.version += 1
     art.status = "draft"
@@ -354,8 +359,11 @@ def list_users(
             {
                 "id": str(u.id),
                 "email": u.email,
+                "email_verified": u.email_verified,
+                "phone_verified": u.phone_verified,
                 "full_name": u.full_name,
                 "role": u.role,
+                "account_status": u.account_status,
                 "is_active": u.is_active,
                 "created_at": u.created_at.isoformat(),
             }

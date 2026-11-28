@@ -803,3 +803,124 @@ def test_contact_changes_recent_auth_csrf_and_user_isolation():
         headers={"X-CSRF-Token": csrf_tok},
     )
     assert with_csrf.status_code == 201
+
+
+def test_ai_conversation_idor_oauth_redirect_replay_and_hardening():
+    _register_and_activate("Meera Nair", "meera.sec@example.org", "9810101010", "M3era!VaultPass#88")
+    _register_and_activate("Ritu Sharma", "ritu.sec@example.org", "9810101011", "R1tu!VaultPass#89")
+
+    def _login(email: str, pw: str) -> dict:
+        s = client.post("/api/v1/auth/login/email", json={"email": email, "password": pw}).json()
+        return client.post(
+            "/api/v1/auth/login/verify-otp",
+            json={"flow_token": s["flow_token"], "challenge_id": s["challenge_id"], "otp": _notifier.emails[-1]["otp"]},
+        ).json()
+
+    tok_a = _login("meera.sec@example.org", "M3era!VaultPass#88")["access_token"]
+    tok_b = _login("ritu.sec@example.org", "R1tu!VaultPass#89")["access_token"]
+    ha = {"Authorization": f"Bearer {tok_a}"}
+    hb = {"Authorization": f"Bearer {tok_b}"}
+
+    # 1. BOLA/IDOR on AI conversations: User B & anonymous CANNOT hijack User A's conversation_id
+    chat_a = client.post(
+        "/api/v1/ai/chat",
+        json={"query": "My pension has not arrived for three months"},
+        headers=ha,
+    )
+    assert chat_a.status_code == 200
+    conv_id = chat_a.json()["conversation_id"]
+
+    idor_b = client.post(
+        "/api/v1/ai/chat",
+        json={"query": "Inject into User A conversation", "conversation_id": conv_id},
+        headers=hb,
+    )
+    assert idor_b.status_code == 404
+
+    anon_client = TestClient(app)
+    idor_anon = anon_client.post(
+        "/api/v1/ai/chat",
+        json={"query": "Anonymous hijack attempt", "conversation_id": conv_id},
+    )
+    assert idor_anon.status_code == 404
+
+    # 2. Mass assignment resistance on registration (role/is_active injected in payload ignored)
+    reg_ma = client.post(
+        "/api/v1/auth/register/start",
+        json={
+            "full_name": "Mass Assign Test",
+            "email": "massassign@example.org",
+            "country_code": "+91",
+            "phone_number": "9810101012",
+            "password": "C1t!zenUniqueMA#26",
+            "confirm_password": "C1t!zenUniqueMA#26",
+            "dpdp_consent": True,
+            "role": "super_admin",
+            "is_active": True,
+            "email_verified": True,
+        },
+    )
+    assert reg_ma.status_code == 201
+    db = TestingSessionLocal()
+    ma_user = db.query(User).filter(User.email == "massassign@example.org").first()
+    assert ma_user.role == "citizen"
+    assert ma_user.is_active is False
+    assert ma_user.email_verified is False
+    db.close()
+
+    # 3. Real ProductionGoogleOAuthService redirect_uri allowlist + single-use state replay protection
+    from app.core.config import Settings
+    from app.core.google_oauth import ProductionGoogleOAuthService
+
+    real_google = ProductionGoogleOAuthService(
+        Settings(
+            secret_key=os.environ["SECRET_KEY"],
+            google_client_id="cid.apps.googleusercontent.com",
+            google_redirect_uri="http://localhost:3000/auth/google/callback",
+            cors_origins="http://localhost:3000",
+        )
+    )
+    with pytest.raises(HTTPException) as bad_redir:
+        real_google.create_oauth_state(redirect_uri="https://evil-attacker.example.com/steal")
+    assert bad_redir.value.status_code == 400
+
+    st_tok = real_google.create_oauth_state(redirect_uri="http://localhost:3000/auth/google/callback")
+    verified_once = real_google.verify_oauth_state(st_tok)
+    assert verified_once["purpose"] == "google_oauth_state"
+    # Second use of the same OAuth state MUST fail!
+    with pytest.raises(HTTPException) as replay_state:
+        real_google.verify_oauth_state(st_tok)
+    assert replay_state.value.status_code == 400
+
+    # 4. Admin evidence_url rejects non-HTTPS javascript: / SSRF schemes
+    adm_s = client.post("/api/v1/auth/login/email", json={"email": "editor@janadhikar.org", "password": "JanAdhikar@2026!"}).json()
+    adm_tok = client.post(
+        "/api/v1/auth/login/verify-otp",
+        json={"flow_token": adm_s["flow_token"], "challenge_id": adm_s["challenge_id"], "otp": _notifier.emails[-1]["otp"]},
+    ).json()["access_token"]
+    bad_kb = client.post(
+        "/api/v1/admin/knowledge",
+        json={
+            "slug": "xss-evidence-test",
+            "title_en": "XSS Test Guide",
+            "title_hi": "परीक्षण गाइड",
+            "body_en": "Detailed guidance text exceeding minimum character length.",
+            "body_hi": "विस्तृत मार्गदर्शन पाठ।",
+            "category_slug": "pensions",
+            "source_domain": "india.gov.in",
+            "evidence_url": "javascript:alert(1)",
+            "jurisdiction_level": "national",
+        },
+        headers={"Authorization": f"Bearer {adm_tok}"},
+    )
+    assert bad_kb.status_code == 400
+
+    # 5. Cache-Control: no-store on /users/me and SQLi payload safe handling on /schemes?q=
+    me_res = client.get("/api/v1/users/me", headers=ha)
+    assert me_res.status_code == 200
+    assert "no-store" in me_res.headers.get("cache-control", "")
+
+    sqli_res = client.get("/api/v1/schemes?q=' OR 1=1; DROP TABLE users; --")
+    assert sqli_res.status_code == 200
+    assert sqli_res.json()["total"] == 0
+

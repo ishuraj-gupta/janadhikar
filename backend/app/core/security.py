@@ -341,7 +341,7 @@ def decode_token(token: str, expected_type: str = "access") -> Dict[str, Any]:
 def _cookie_flags() -> tuple[bool, str]:
     is_prod = settings.environment.lower() == "production"
     secure = settings.cookie_secure if settings.cookie_secure is not None else is_prod
-    samesite = settings.cookie_samesite.lower().strip() if settings.cookie_samesite else ("none" if secure else "lax")
+    samesite = settings.cookie_samesite.lower().strip() if settings.cookie_samesite else "lax"
     if samesite == "none" and not secure:
         samesite = "lax"
     return secure, samesite
@@ -529,8 +529,17 @@ def require_roles(*allowed_roles: str):
 
 
 def get_client_ip_hash(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for")
-    ip = forwarded.split(",")[0].strip() if forwarded else (request.client.host if request.client else "unknown")
+    """Derive client IP hash without trusting arbitrary client-spoofed X-Forwarded-For in direct mode."""
+    if settings.environment.lower() == "production":
+        cf_ip = request.headers.get("cf-connecting-ip")
+        if cf_ip:
+            return hash_identifier(cf_ip.strip())[:32]
+        forwarded = request.headers.get("x-forwarded-for")
+        if forwarded:
+            hops = [h.strip() for h in forwarded.split(",") if h.strip()]
+            if hops:
+                return hash_identifier(hops[-1])[:32]
+    ip = request.client.host if request.client else "unknown"
     return hash_identifier(ip)[:32]
 
 

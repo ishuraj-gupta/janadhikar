@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -17,6 +17,7 @@ from app.core.notifications import (
 from app.core.otp_service import issue_otp_challenge, record_security_event, verify_otp_challenge
 from app.core.rate_limit import enforce_rate_limit
 from app.core.security import (
+    clear_auth_cookies,
     create_flow_token,
     decode_flow_token,
     ensure_utc,
@@ -511,7 +512,7 @@ def export_my_data(user: User = Depends(get_current_user), db: Session = Depends
 
 
 @router.delete("/me")
-def delete_my_account(request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def delete_my_account(request: Request, response: Response, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """DPDP Act 2023 Right to Erasure."""
     uid = str(user.id)
     db.add(
@@ -526,4 +527,5 @@ def delete_my_account(request: Request, user: User = Depends(get_current_user), 
     )
     db.delete(user)
     db.commit()
+    clear_auth_cookies(response)
     return {"status": "deleted", "message": "Your account and associated personal records have been erased."}

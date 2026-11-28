@@ -23,7 +23,7 @@ import { PasswordInput, validatePasswordClient } from "@/components/auth/Passwor
 
 export default function UserDashboardPage() {
   const router = useRouter();
-  const { user, accessToken, lang, setLang, setAuthSession, logout } = useApp();
+  const { user, accessToken, authReady, lang, setLang, setAuthSession, logout } = useApp();
   const [profileData, setProfileData] = useState<any>(null);
   const [cases, setCases] = useState<any[]>([]);
   const [sessions, setSessions] = useState<any[]>([]);
@@ -57,7 +57,7 @@ export default function UserDashboardPage() {
   } | null>(null);
 
   const loadDashboard = async () => {
-    if (!accessToken) {
+    if (!user) {
       setLoading(false);
       return;
     }
@@ -78,11 +78,17 @@ export default function UserDashboardPage() {
   };
 
   useEffect(() => {
-    loadDashboard();
+    if (authReady) {
+      loadDashboard();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accessToken]);
+  }, [authReady, user?.id, accessToken]);
 
-  if (!user || !accessToken) {
+  if (!authReady) {
+    return <div className="max-w-3xl mx-auto px-4 py-14 text-center text-sm text-muted">Verifying secure session...</div>;
+  }
+
+  if (!user) {
     return (
       <div className="max-w-3xl mx-auto px-4 py-14 text-center space-y-4">
         <h1 className="text-2xl font-bold text-secondary">Citizen Dashboard</h1>

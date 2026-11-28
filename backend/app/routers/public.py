@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.rate_limit import cache_get, cache_set
+from app.core.rate_limit import cache_get, cache_set, enforce_rate_limit
 from app.models.models import (
     Category,
     ContactInquiry,
@@ -214,7 +214,11 @@ def list_templates(db: Session = Depends(get_db)):
     return {"items": items}
 
 
-@router.post("/reports", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/reports",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(enforce_rate_limit("public_reports", 15))],
+)
 def report_incorrect_info(payload: ContentReportCreateRequest, db: Session = Depends(get_db)):
     rep = ContentReport(
         entity_type=payload.entity_type,
@@ -229,7 +233,11 @@ def report_incorrect_info(payload: ContentReportCreateRequest, db: Session = Dep
     return {"status": "submitted", "id": str(rep.id)}
 
 
-@router.post("/contact", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/contact",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(enforce_rate_limit("public_contact", 15))],
+)
 def submit_contact(payload: ContactRequest, db: Session = Depends(get_db)):
     inquiry = ContactInquiry(
         name=payload.name.strip(),

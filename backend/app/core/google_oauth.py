@@ -9,9 +9,11 @@ from typing import Any, Optional, Protocol
 import httpx
 import jwt
 from jwt import PyJWK
+from urllib.parse import urlparse
 from fastapi import HTTPException, status
 
 from app.core.config import Settings, get_settings
+from app.core.rate_limit import cache_get, cache_set
 
 GOOGLE_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -134,17 +136,31 @@ def verify_google_jwt_with_keys(
 
 
 class ProductionGoogleOAuthService:
-    """Real Google OAuth 2.0 & OIDC verifier."""
+    """Real Google OAuth 2.0 & OIDC verifier with redirect allowlisting and single-use state."""
 
     def __init__(self, settings: Settings | None = None):
         self.settings = settings or get_settings()
 
+    def _validate_redirect_uri(self, redirect_uri: str | None) -> str:
+        cb_uri = (redirect_uri or self.settings.google_redirect_uri or "").strip()
+        if not cb_uri:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Missing OAuth redirect URI.")
+        allowed = {self.settings.google_redirect_uri.strip()}
+        for origin in self.settings.cors_origin_list:
+            allowed.add(f"{origin.rstrip('/')}/auth/google/callback")
+        parsed = urlparse(cb_uri)
+        if parsed.scheme not in {"http", "https"} or cb_uri not in allowed:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Untrusted OAuth redirect URI.")
+        return cb_uri
+
     def create_oauth_state(self, redirect_uri: str | None = None) -> str:
+        validated_uri = self._validate_redirect_uri(redirect_uri)
         now = datetime.now(timezone.utc)
         payload = {
             "purpose": "google_oauth_state",
             "nonce": secrets.token_urlsafe(16),
-            "redirect_uri": redirect_uri or self.settings.google_redirect_uri,
+            "jti": secrets.token_urlsafe(16),
+            "redirect_uri": validated_uri,
             "iat": int(now.timestamp()),
             "exp": int((now + timedelta(minutes=10)).timestamp()),
         }
@@ -155,7 +171,13 @@ class ProductionGoogleOAuthService:
             payload = jwt.decode(state_token, self.settings.secret_key, algorithms=[self.settings.jwt_algorithm])
             if payload.get("purpose") != "google_oauth_state":
                 raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid OAuth state.")
+            jti = payload.get("jti")
+            if not jti or cache_get(f"oauth_state_used:{jti}"):
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="OAuth state expired or already used.")
+            cache_set(f"oauth_state_used:{jti}", "1", ttl_seconds=900)
             return payload
+        except HTTPException:
+            raise
         except jwt.ExpiredSignatureError:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Google sign-in session expired. Please try again.")
         except jwt.InvalidTokenError:
@@ -167,7 +189,7 @@ class ProductionGoogleOAuthService:
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Google Sign-In is not configured on this server (missing GOOGLE_CLIENT_ID).",
             )
-        cb_uri = redirect_uri or self.settings.google_redirect_uri
+        cb_uri = self._validate_redirect_uri(redirect_uri)
         from urllib.parse import urlencode
 
         params = urlencode(
