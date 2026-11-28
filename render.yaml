@@ -20,7 +20,22 @@ services:
       - key: EMBEDDING_PROVIDER
         value: local_hash
       - key: CORS_ORIGINS
-        value: https://janadhikar.vercel.app
+        value: https://janadhikar.vercel.app,https://janadhikar-web.onrender.com
+
+  - type: web
+    name: janadhikar-web
+    runtime: docker
+    rootDir: frontend
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /
+    envVars:
+      - key: NEXT_PUBLIC_API_URL
+        value: https://janadhikar-api.onrender.com/api/v1
+      - key: NEXT_PUBLIC_SITE_URL
+        value: https://janadhikar-web.onrender.com
+      - key: NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION
+        value: ""
 
 databases:
   - name: janadhikar-db

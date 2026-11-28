@@ -25,10 +25,15 @@
 3. Deploy. Render/Railway builds `backend/Dockerfile`, executes `alembic upgrade head`, seeds the initial verified dataset if empty, and starts Gunicorn + Uvicorn workers.
 4. Verify `https://your-backend-url/health` returns `{"status": "ok"}`.
 
-### Step C: Deploy Frontend (Vercel)
-1. Import the repository on Vercel with root directory `frontend`.
-2. Set `NEXT_PUBLIC_API_URL=https://your-backend-url/api/v1` and `NEXT_PUBLIC_SITE_URL=https://your-domain.vercel.app` (or custom domain).
-3. Deploy and verify HTTPS, `/robots.txt`, and `/sitemap.xml`.
+### Step C: Deploy Frontend (Vercel OR Render All-in-One)
+**Option 1 — 1-Click via Existing Render Blueprint (No extra account needed):**
+- `render.yaml` already defines `janadhikar-web` (`frontend/Dockerfile`) pre-wired to `https://janadhikar-api.onrender.com/api/v1`.
+- Open your Render Blueprint (`https://dashboard.render.com/blueprint/exs-dc574dl6e07s739mbru0`) and click **Manual sync** to build and launch `https://janadhikar-web.onrender.com`.
+
+**Option 2 — Vercel (Recommended for fastest global CDN):**
+1. Sign in and import `ishuraj-gupta/janadhikar` on Vercel with root directory `frontend`.
+2. Set `NEXT_PUBLIC_API_URL=https://janadhikar-api.onrender.com/api/v1` and `NEXT_PUBLIC_SITE_URL=https://your-domain.vercel.app` (or custom domain).
+3. Deploy and verify HTTPS, `/robots.txt`, and `/sitemap.xml`, then add your Vercel URL to `CORS_ORIGINS` on `janadhikar-api` if different from `https://janadhikar.vercel.app`.
 
 ### Step D: Post-Launch Security Hardening
 - Rotate or remove seeded demo passwords (`editor@janadhikar.org`, `approver@janadhikar.org`, `superadmin@janadhikar.org`) immediately after initial login.
