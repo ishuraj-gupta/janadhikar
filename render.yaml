@@ -35,7 +35,7 @@ services:
       - key: NEXT_PUBLIC_SITE_URL
         value: https://janadhikar-web.onrender.com
       - key: NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION
-        value: ""
+        value: rj9VKiK7BJIZLyHbjeljnQ0aR-gR_d7oRIz2H5TiW4M
 
 databases:
   - name: janadhikar-db
