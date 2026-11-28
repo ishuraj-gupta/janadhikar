@@ -1,14 +1,21 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useState } from "react";
+import { apiFetch } from "@/lib/api";
 import { Lang, UI_TEXT } from "@/lib/i18n";
 
 export interface AuthUser {
   id: string;
   email: string;
+  email_verified?: boolean;
+  phone_number?: string | null;
+  phone_verified?: boolean;
   full_name: string;
   role: string;
+  authentication_provider?: string;
+  account_status?: string;
   assigned_state_code?: string | null;
+  last_login?: string | null;
 }
 
 interface AppContextValue {
@@ -21,7 +28,7 @@ interface AppContextValue {
   user: AuthUser | null;
   accessToken: string | null;
   setAuthSession: (user: AuthUser | null, accessToken: string | null, refreshToken?: string | null) => void;
-  logout: () => void;
+  logout: () => Promise<void>;
   t: (typeof UI_TEXT)["en"] | (typeof UI_TEXT)["hi"];
 }
 
@@ -99,7 +106,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } catch {}
   };
 
-  const logout = () => setAuthSession(null, null, null);
+  const logout = async () => {
+    const token = accessToken;
+    setAuthSession(null, null, null);
+    try {
+      await apiFetch("/auth/logout", { method: "POST", token });
+    } catch {
+      // best-effort server revocation
+    }
+  };
 
   return (
     <AppContext.Provider

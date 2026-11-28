@@ -3,19 +3,58 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Download, FolderKanban, Plus, Trash2 } from "lucide-react";
+import {
+  CheckCircle2,
+  Download,
+  FolderKanban,
+  KeyRound,
+  LogOut,
+  Mail,
+  Plus,
+  ShieldCheck,
+  Smartphone,
+  Trash2,
+} from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { apiFetch } from "@/lib/api";
+import { CountryPhoneInput } from "@/components/auth/CountryPhoneInput";
+import { OtpVerificationCard } from "@/components/auth/OtpVerificationCard";
+import { PasswordInput, validatePasswordClient } from "@/components/auth/PasswordInput";
 
 export default function UserDashboardPage() {
   const router = useRouter();
-  const { user, accessToken, lang, setLang, logout } = useApp();
+  const { user, accessToken, lang, setLang, setAuthSession, logout } = useApp();
   const [profileData, setProfileData] = useState<any>(null);
   const [cases, setCases] = useState<any[]>([]);
+  const [sessions, setSessions] = useState<any[]>([]);
   const [caseTitle, setCaseTitle] = useState("");
   const [caseSummary, setCaseSummary] = useState("");
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState("");
+  const [errMsg, setErrMsg] = useState("");
+
+  // Security panel states
+  const [securityPanel, setSecurityPanel] = useState<"none" | "password" | "email" | "phone">("none");
+  const [reauthPassword, setReauthPassword] = useState("");
+
+  // Change password state
+  const [currentPw, setCurrentPw] = useState("");
+  const [newPw, setNewPw] = useState("");
+  const [confirmPw, setConfirmPw] = useState("");
+
+  // Change email / phone state
+  const [newEmail, setNewEmail] = useState("");
+  const [newCountryCode, setNewCountryCode] = useState("+91");
+  const [newPhone, setNewPhone] = useState("");
+  const [contactOtp, setContactOtp] = useState<{
+    channel: "email" | "sms";
+    purpose: "change_email" | "change_phone";
+    flowToken: string;
+    challengeId: string;
+    maskedTarget: string;
+    expiresIn: number;
+    resendCooldown: number;
+  } | null>(null);
 
   const loadDashboard = async () => {
     if (!accessToken) {
@@ -23,14 +62,16 @@ export default function UserDashboardPage() {
       return;
     }
     try {
-      const [me, cs] = await Promise.all([
+      const [me, cs, sess] = await Promise.all([
         apiFetch("/users/me", { token: accessToken }),
         apiFetch("/cases", { token: accessToken }),
+        apiFetch("/users/me/sessions", { token: accessToken }),
       ]);
       setProfileData(me);
       setCases(cs.items || []);
+      setSessions(sess.items || []);
     } catch {
-      // token expired
+      // token expired or unauthorized
     } finally {
       setLoading(false);
     }
@@ -46,7 +87,7 @@ export default function UserDashboardPage() {
       <div className="max-w-3xl mx-auto px-4 py-14 text-center space-y-4">
         <h1 className="text-2xl font-bold text-secondary">Citizen Dashboard</h1>
         <p className="text-sm text-muted">
-          Sign in to manage saved conversations, personal case trackers, generated document history, and DPDP privacy controls.
+          Sign in to manage saved conversations, personal case trackers, generated document history, verified contacts, and DPDP privacy controls.
         </p>
         <Link href="/login" className="inline-block px-5 py-2.5 rounded-xl bg-primary text-white text-sm font-semibold">
           Sign In
@@ -96,7 +137,7 @@ export default function UserDashboardPage() {
   const deleteAccount = async () => {
     if (!confirm("Permanently erase your JanAdhikar account and all saved cases/history?")) return;
     await apiFetch("/users/me", { method: "DELETE", token: accessToken });
-    logout();
+    await logout();
     router.push("/");
   };
 
@@ -110,12 +151,166 @@ export default function UserDashboardPage() {
     setMsg("Language preference saved.");
   };
 
+  const ensureRecentAuthIfPasswordEntered = async () => {
+    if (reauthPassword.trim()) {
+      await apiFetch("/auth/reauthenticate", {
+        method: "POST",
+        token: accessToken,
+        body: JSON.stringify({ password: reauthPassword }),
+      });
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrMsg("");
+    setMsg("");
+    const checks = validatePasswordClient(newPw);
+    if (!Object.values(checks).every(Boolean)) {
+      setErrMsg("New password must be at least 12 characters with uppercase, lowercase, number, and symbol.");
+      return;
+    }
+    if (newPw !== confirmPw) {
+      setErrMsg("New Password and Confirm Password do not match.");
+      return;
+    }
+    try {
+      await apiFetch("/users/me/change-password", {
+        method: "POST",
+        token: accessToken,
+        body: JSON.stringify({
+          current_password: currentPw || undefined,
+          new_password: newPw,
+          confirm_password: confirmPw,
+        }),
+      });
+      setMsg("Password updated successfully and other sessions revoked.");
+      setCurrentPw("");
+      setNewPw("");
+      setConfirmPw("");
+      setSecurityPanel("none");
+      loadDashboard();
+    } catch (err: any) {
+      setErrMsg(err.message || "Unable to change password.");
+    }
+  };
+
+  const handleRequestEmailChange = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrMsg("");
+    setMsg("");
+    try {
+      await ensureRecentAuthIfPasswordEntered();
+      const res = await apiFetch("/users/me/contact/email/request", {
+        method: "POST",
+        token: accessToken,
+        body: JSON.stringify({ new_email: newEmail.trim() }),
+      });
+      setContactOtp({
+        channel: "email",
+        purpose: "change_email",
+        flowToken: res.flow_token,
+        challengeId: res.challenge_id,
+        maskedTarget: res.masked_target,
+        expiresIn: res.expires_in || 300,
+        resendCooldown: res.resend_cooldown || 60,
+      });
+    } catch (err: any) {
+      setErrMsg(err.message || "Unable to initiate email change.");
+    }
+  };
+
+  const handleRequestPhoneChange = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrMsg("");
+    setMsg("");
+    try {
+      await ensureRecentAuthIfPasswordEntered();
+      const res = await apiFetch("/users/me/contact/phone/request", {
+        method: "POST",
+        token: accessToken,
+        body: JSON.stringify({ country_code: newCountryCode, phone_number: newPhone.trim() }),
+      });
+      setContactOtp({
+        channel: "sms",
+        purpose: "change_phone",
+        flowToken: res.flow_token,
+        challengeId: res.challenge_id,
+        maskedTarget: res.masked_target,
+        expiresIn: res.expires_in || 300,
+        resendCooldown: res.resend_cooldown || 60,
+      });
+    } catch (err: any) {
+      setErrMsg(err.message || "Unable to initiate mobile number change.");
+    }
+  };
+
+  const handleVerifyContactOtp = async (otp: string, activeChallengeId: string) => {
+    if (!contactOtp) return;
+    const endpoint =
+      contactOtp.purpose === "change_email"
+        ? "/users/me/contact/email/verify"
+        : "/users/me/contact/phone/verify";
+    const res = await apiFetch(endpoint, {
+      method: "POST",
+      token: accessToken,
+      body: JSON.stringify({
+        flow_token: contactOtp.flowToken,
+        challenge_id: activeChallengeId,
+        otp,
+      }),
+    });
+    if (res.email) {
+      setAuthSession({ ...user, email: res.email, email_verified: true }, accessToken);
+    }
+    if (res.phone_number) {
+      setAuthSession({ ...user, phone_number: res.phone_number, phone_verified: true }, accessToken);
+    }
+    setContactOtp(null);
+    setSecurityPanel("none");
+    setNewEmail("");
+    setNewPhone("");
+    setReauthPassword("");
+    setMsg("Verified contact information updated and previous contact notified.");
+    loadDashboard();
+  };
+
+  const revokeSession = async (sessionId: string) => {
+    await apiFetch(`/users/me/sessions/${sessionId}`, { method: "DELETE", token: accessToken });
+    setMsg("Session revoked.");
+    loadDashboard();
+  };
+
+  const logoutAllDevices = async () => {
+    await apiFetch("/auth/logout-all", { method: "POST", token: accessToken });
+    await logout();
+    router.push("/login");
+  };
+
+  const u = profileData?.user || user;
+
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
       <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-secondary">Welcome, {user.full_name}</h1>
-          <p className="text-xs text-muted mt-1">{user.email} · Role: {user.role}</p>
+        <div className="space-y-1">
+          <h1 className="text-2xl font-bold text-secondary">Welcome, {u.full_name}</h1>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+            <span>{u.email}</span>
+            {u.email_verified && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">
+                <CheckCircle2 className="w-3 h-3" /> Email Verified
+              </span>
+            )}
+            {u.phone_number && (
+              <span>· {u.phone_number}</span>
+            )}
+            {u.phone_verified && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">
+                <CheckCircle2 className="w-3 h-3" /> Mobile Verified
+              </span>
+            )}
+            <span>· Role: {u.role}</span>
+          </div>
         </div>
         <div className="flex flex-wrap gap-2">
           <button
@@ -142,12 +337,13 @@ export default function UserDashboardPage() {
         </div>
       </div>
 
-      {msg && <div className="p-3 rounded-xl bg-emerald-50 text-primary text-xs font-medium">{msg}</div>}
+      {msg && <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-primary text-xs font-medium">{msg}</div>}
+      {errMsg && <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium">{errMsg}</div>}
       {loading && <div className="text-sm text-muted">Loading your dashboard...</div>}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         {/* Personal Case Tracker */}
-        <div className="lg:col-span-7 space-y-5">
+        <div className="lg:col-span-7 space-y-6">
           <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
             <h2 className="text-lg font-bold text-secondary flex items-center gap-2">
               <FolderKanban className="w-5 h-5 text-primary" /> Personal Case Tracker
@@ -214,10 +410,239 @@ export default function UserDashboardPage() {
               )}
             </div>
           </div>
+
+          {/* Account Security & Verified Contacts */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-lg font-bold text-secondary flex items-center gap-2">
+                <ShieldCheck className="w-5 h-5 text-primary" /> Account Security & Verified Contacts
+              </h2>
+              <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-secondary">
+                Provider: {u.authentication_provider || "password"}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setSecurityPanel(securityPanel === "password" ? "none" : "password");
+                  setContactOtp(null);
+                  setErrMsg("");
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-secondary hover:bg-slate-50"
+              >
+                <KeyRound className="w-3.5 h-3.5 text-primary" />{" "}
+                {profileData?.user?.has_password === false ? "Set Account Password" : "Change Password"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSecurityPanel(securityPanel === "email" ? "none" : "email");
+                  setContactOtp(null);
+                  setErrMsg("");
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-secondary hover:bg-slate-50"
+              >
+                <Mail className="w-3.5 h-3.5 text-primary" /> Change Email (OTP)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSecurityPanel(securityPanel === "phone" ? "none" : "phone");
+                  setContactOtp(null);
+                  setErrMsg("");
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-secondary hover:bg-slate-50"
+              >
+                <Smartphone className="w-3.5 h-3.5 text-primary" /> Change Mobile (SMS OTP)
+              </button>
+            </div>
+
+            {securityPanel === "password" && (
+              <form onSubmit={handleChangePassword} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                {profileData?.user?.has_password !== false && (
+                  <PasswordInput
+                    id="dash-cur-pw"
+                    label="Current Password"
+                    value={currentPw}
+                    onChange={setCurrentPw}
+                    placeholder="Enter current password"
+                  />
+                )}
+                <PasswordInput
+                  id="dash-new-pw"
+                  label="New Strong Password"
+                  value={newPw}
+                  onChange={setNewPw}
+                  showStrength
+                  autoComplete="new-password"
+                />
+                <PasswordInput
+                  id="dash-conf-pw"
+                  label="Confirm New Password"
+                  value={confirmPw}
+                  onChange={setConfirmPw}
+                  placeholder="Re-enter new password"
+                  autoComplete="new-password"
+                />
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-primary text-white text-xs font-semibold hover:bg-emerald-800"
+                >
+                  Update Password
+                </button>
+              </form>
+            )}
+
+            {securityPanel === "email" && !contactOtp && (
+              <form onSubmit={handleRequestEmailChange} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                <p className="text-xs text-muted">
+                  Your current email stays active until you verify the new email with a 6-digit OTP.
+                </p>
+                {profileData?.user?.has_password !== false && (
+                  <PasswordInput
+                    id="reauth-email-pw"
+                    label="Confirm Current Password (if signed in > 15m)"
+                    value={reauthPassword}
+                    onChange={setReauthPassword}
+                    required={false}
+                    placeholder="Current password"
+                  />
+                )}
+                <div>
+                  <label htmlFor="new-email-input" className="block text-xs font-semibold text-secondary mb-1">
+                    New Email Address *
+                  </label>
+                  <input
+                    id="new-email-input"
+                    type="email"
+                    required
+                    value={newEmail}
+                    onChange={(e) => setNewEmail(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm bg-white"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-primary text-white text-xs font-semibold hover:bg-emerald-800"
+                >
+                  Send OTP to New Email
+                </button>
+              </form>
+            )}
+
+            {securityPanel === "phone" && !contactOtp && (
+              <form onSubmit={handleRequestPhoneChange} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                <p className="text-xs text-muted">
+                  Your current verified mobile number remains active until the new number passes SMS OTP verification.
+                </p>
+                {profileData?.user?.has_password !== false && (
+                  <PasswordInput
+                    id="reauth-phone-pw"
+                    label="Confirm Current Password (if signed in > 15m)"
+                    value={reauthPassword}
+                    onChange={setReauthPassword}
+                    required={false}
+                    placeholder="Current password"
+                  />
+                )}
+                <CountryPhoneInput
+                  id="new-phone-input"
+                  label="New Mobile Number"
+                  countryCode={newCountryCode}
+                  onCountryCodeChange={setNewCountryCode}
+                  phoneNumber={newPhone}
+                  onPhoneNumberChange={setNewPhone}
+                />
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-primary text-white text-xs font-semibold hover:bg-emerald-800"
+                >
+                  Send SMS OTP to New Number
+                </button>
+              </form>
+            )}
+
+            {contactOtp && (
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                <OtpVerificationCard
+                  title={contactOtp.channel === "email" ? "Verify New Email Address" : "Verify New Mobile Number"}
+                  subtitle="Enter the 6-digit verification code sent to your new contact destination."
+                  channel={contactOtp.channel}
+                  maskedTarget={contactOtp.maskedTarget}
+                  flowToken={contactOtp.flowToken}
+                  challengeId={contactOtp.challengeId}
+                  purpose={contactOtp.purpose}
+                  expiresIn={contactOtp.expiresIn}
+                  resendCooldown={contactOtp.resendCooldown}
+                  onChallengeRefreshed={(cid) => setContactOtp({ ...contactOtp, challengeId: cid })}
+                  onVerify={handleVerifyContactOtp}
+                  verifyLabel="Confirm Contact Update"
+                />
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* Saved Conversations & Generated Documents */}
+        {/* Right Column: Sessions, Security Events, Saved Conversations & Docs */}
         <div className="lg:col-span-5 space-y-5">
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-bold text-secondary">Active Sessions ({sessions.length})</h2>
+              <button
+                type="button"
+                onClick={logoutAllDevices}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:underline"
+              >
+                <LogOut className="w-3.5 h-3.5" /> Sign Out All
+              </button>
+            </div>
+            {sessions.length ? (
+              <ul className="space-y-2 text-xs">
+                {sessions.map((s) => (
+                  <li key={s.id} className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
+                    <div>
+                      <div className="font-semibold text-secondary">
+                        Method: {s.auth_method} {s.is_current ? "(Current)" : ""}
+                      </div>
+                      <div className="text-muted">
+                        Last active: {s.last_seen_at?.slice(0, 16).replace("T", " ")}
+                      </div>
+                    </div>
+                    {!s.is_current && (
+                      <button
+                        type="button"
+                        onClick={() => revokeSession(s.id)}
+                        className="text-red-600 font-semibold hover:underline"
+                      >
+                        Revoke
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-xs text-muted">No active sessions listed.</p>
+            )}
+          </div>
+
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-3">
+            <h2 className="font-bold text-secondary">Recent Security Events</h2>
+            {profileData?.security_events?.length ? (
+              <ul className="space-y-1.5 text-xs">
+                {profileData.security_events.slice(0, 6).map((ev: any) => (
+                  <li key={ev.id} className="p-2 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
+                    <span className="font-medium text-secondary">{ev.event_type}</span>
+                    <span className="text-muted">{ev.created_at?.slice(0, 10)} · {ev.outcome}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-xs text-muted">No recent security events.</p>
+            )}
+          </div>
+
           <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-3">
             <h2 className="font-bold text-secondary">Saved AI Conversations</h2>
             {profileData?.saved_conversations?.length ? (

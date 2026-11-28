@@ -15,11 +15,36 @@ os.environ["DATABASE_URL"] = f"sqlite:///{_tmp_db}"
 os.environ["SECRET_KEY"] = "test-secret-key-janadhikar-unit-tests"
 
 from app.core.database import Base, get_db  # noqa: E402
+from app.core.notifications import get_notification_service  # noqa: E402
 from app.db.seed import seed_all  # noqa: E402
 from app.main import app  # noqa: E402
 
 engine = create_engine(os.environ["DATABASE_URL"], connect_args={"check_same_thread": False})
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+
+class InMemoryTestNotifier:
+    """Test-only notification sink capturing outbound OTPs in memory (never exposed via API)."""
+
+    def __init__(self):
+        self.emails: list[dict] = []
+        self.sms: list[dict] = []
+        self.alerts: list[dict] = []
+
+    def send_email_otp(self, to_email: str, otp: str, purpose_label: str, expires_minutes: int) -> None:
+        self.emails.append({"to": to_email, "otp": otp, "purpose": purpose_label})
+
+    def send_sms_otp(self, to_phone_e164: str, otp: str, purpose_label: str, expires_minutes: int) -> None:
+        self.sms.append({"to": to_phone_e164, "otp": otp, "purpose": purpose_label})
+
+    def send_security_alert_email(self, to_email: str, subject: str, body: str) -> None:
+        self.alerts.append({"channel": "email", "to": to_email, "subject": subject, "body": body})
+
+    def send_security_alert_sms(self, to_phone_e164: str, body: str) -> None:
+        self.alerts.append({"channel": "sms", "to": to_phone_e164, "body": body})
+
+
+_test_notifier = InMemoryTestNotifier()
 
 
 def override_get_db():
@@ -31,6 +56,7 @@ def override_get_db():
 
 
 app.dependency_overrides[get_db] = override_get_db
+app.dependency_overrides[get_notification_service] = lambda: _test_notifier
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -196,20 +222,52 @@ def test_document_drafting_blocks_sensitive_fields():
     assert blocked_resp.status_code == 400
 
 
+def _login_with_email_otp(email: str, password: str) -> dict:
+    start = client.post("/api/v1/auth/login/email", json={"email": email, "password": password})
+    assert start.status_code == 200, start.text
+    data = start.json()
+    otp = _test_notifier.emails[-1]["otp"]
+    verify = client.post(
+        "/api/v1/auth/login/verify-otp",
+        json={"flow_token": data["flow_token"], "challenge_id": data["challenge_id"], "otp": otp},
+    )
+    assert verify.status_code == 200, verify.text
+    return verify.json()
+
+
 def test_auth_cases_export_and_erasure():
     reg = client.post(
-        "/api/v1/auth/register",
+        "/api/v1/auth/register/start",
         json={
-            "email": "testcitizen@example.org",
             "full_name": "Test Citizen",
-            "password": "StrongPassword#2026",
+            "email": "testcitizen@example.org",
+            "country_code": "+91",
+            "phone_number": "9876543210",
+            "password": "StrongPassword#2026!",
+            "confirm_password": "StrongPassword#2026!",
             "preferred_language": "en",
             "state_code": "MH",
             "dpdp_consent": True,
         },
     )
-    assert reg.status_code == 201
-    tokens = reg.json()
+    assert reg.status_code == 201, reg.text
+    email_otp = _test_notifier.emails[-1]["otp"]
+    assert email_otp not in reg.text
+
+    ev = client.post(
+        "/api/v1/auth/register/verify-email",
+        json={"flow_token": reg.json()["flow_token"], "challenge_id": reg.json()["challenge_id"], "otp": email_otp},
+    )
+    assert ev.status_code == 200, ev.text
+    sms_otp = _test_notifier.sms[-1]["otp"]
+
+    pv = client.post(
+        "/api/v1/auth/register/verify-phone",
+        json={"flow_token": ev.json()["flow_token"], "challenge_id": ev.json()["challenge_id"], "otp": sms_otp},
+    )
+    assert pv.status_code == 200, pv.text
+
+    tokens = _login_with_email_otp("testcitizen@example.org", "StrongPassword#2026!")
     headers = {"Authorization": f"Bearer {tokens['access_token']}"}
 
     # Create personal case
@@ -245,19 +303,11 @@ def test_auth_cases_export_and_erasure():
 
 
 def test_admin_rbac_and_separation_of_duties():
-    editor_login = client.post(
-        "/api/v1/auth/login",
-        json={"email": "editor@janadhikar.org", "password": "JanAdhikar@2026!"},
-    )
-    assert editor_login.status_code == 200
-    editor_headers = {"Authorization": f"Bearer {editor_login.json()['access_token']}"}
+    editor_tokens = _login_with_email_otp("editor@janadhikar.org", "JanAdhikar@2026!")
+    editor_headers = {"Authorization": f"Bearer {editor_tokens['access_token']}"}
 
-    approver_login = client.post(
-        "/api/v1/auth/login",
-        json={"email": "approver@janadhikar.org", "password": "JanAdhikar@2026!"},
-    )
-    assert approver_login.status_code == 200
-    approver_headers = {"Authorization": f"Bearer {approver_login.json()['access_token']}"}
+    approver_tokens = _login_with_email_otp("approver@janadhikar.org", "JanAdhikar@2026!")
+    approver_headers = {"Authorization": f"Bearer {approver_tokens['access_token']}"}
 
     # Editor creates draft article
     create_res = client.post(

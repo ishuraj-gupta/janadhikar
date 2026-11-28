@@ -35,9 +35,47 @@ class Settings(BaseSettings):
     # Security & Auth
     secret_key: str = Field(default="dev-only-change-in-production-janadhikar-2026-key")
     jwt_algorithm: str = "HS256"
-    access_token_expire_minutes: int = 30
+    access_token_expire_minutes: int = 15
     refresh_token_expire_days: int = 7
+    remember_me_refresh_days: int = 30
+    recent_auth_window_minutes: int = 15
+    otp_expiry_seconds: int = 300
+    otp_resend_cooldown_seconds: int = 60
+    otp_max_attempts: int = 5
+    max_failed_login_attempts: int = 5
+    lockout_minutes: int = 15
+    cookie_domain: str = Field(default="")
+    cookie_secure: bool | None = Field(default=None)
+    cookie_samesite: str = Field(default="")
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+
+    # Email OTP Provider (resend | sendgrid | ses | smtp | disabled)
+    email_provider: str = Field(default="disabled")
+    email_from_address: str = Field(default="no-reply@janadhikar.org")
+    email_from_name: str = Field(default="JanAdhikar Security")
+    resend_api_key: str = Field(default="")
+    sendgrid_api_key: str = Field(default="")
+    ses_region: str = Field(default="ap-south-1")
+    aws_access_key_id: str = Field(default="")
+    aws_secret_access_key: str = Field(default="")
+    smtp_host: str = Field(default="")
+    smtp_port: int = Field(default=587)
+    smtp_user: str = Field(default="")
+    smtp_password: str = Field(default="")
+
+    # SMS OTP Provider (msg91 | twilio | disabled)
+    sms_provider: str = Field(default="disabled")
+    msg91_auth_key: str = Field(default="")
+    msg91_template_id: str = Field(default="")
+    msg91_sender_id: str = Field(default="JANADH")
+    twilio_account_sid: str = Field(default="")
+    twilio_auth_token: str = Field(default="")
+    twilio_from_number: str = Field(default="")
+
+    # Google OAuth 2.0 / OpenID Connect
+    google_client_id: str = Field(default="")
+    google_client_secret: str = Field(default="")
+    google_redirect_uri: str = Field(default="http://localhost:3000/auth/google/callback")
 
     # Database & Cache
     database_url: str = Field(default="sqlite:///./janadhikar.db")

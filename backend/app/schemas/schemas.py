@@ -6,28 +6,116 @@ import uuid
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
-class RegisterRequest(BaseModel):
-    email: EmailStr
+class RegisterStartRequest(BaseModel):
     full_name: str = Field(min_length=2, max_length=150)
-    password: str = Field(min_length=8, max_length=128)
+    email: EmailStr
+    country_code: str = Field(default="+91", min_length=1, max_length=6)
+    phone_number: str = Field(min_length=6, max_length=20)
+    password: str = Field(min_length=12, max_length=128)
+    confirm_password: str = Field(min_length=12, max_length=128)
     preferred_language: str = Field(default="en", pattern="^(en|hi)$")
     state_code: Optional[str] = Field(default=None, max_length=10)
     dpdp_consent: bool = True
 
 
-class LoginRequest(BaseModel):
+class OTPVerifyRequest(BaseModel):
+    flow_token: str = Field(min_length=10, max_length=2048)
+    challenge_id: uuid.UUID
+    otp: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+    remember_me: bool = False
+
+
+class OTPResendRequest(BaseModel):
+    flow_token: str = Field(min_length=10, max_length=2048)
+    purpose: str = Field(min_length=3, max_length=40)
+
+
+class EmailLoginRequest(BaseModel):
     email: EmailStr
+    password: str = Field(min_length=1, max_length=128)
+    remember_me: bool = False
+
+
+class PhoneLoginRequest(BaseModel):
+    country_code: str = Field(default="+91", min_length=1, max_length=6)
+    phone_number: str = Field(min_length=6, max_length=20)
+    password: str = Field(min_length=1, max_length=128)
+    remember_me: bool = False
+
+
+class GoogleIdTokenRequest(BaseModel):
+    id_token: str = Field(min_length=20, max_length=8192)
+    remember_me: bool = False
+
+
+class GoogleCallbackRequest(BaseModel):
+    code: str = Field(min_length=4, max_length=2048)
+    state: str = Field(min_length=10, max_length=2048)
+    redirect_uri: Optional[str] = Field(default=None, max_length=500)
+    remember_me: bool = False
+
+
+class GooglePhoneSendRequest(BaseModel):
+    flow_token: str = Field(min_length=10, max_length=2048)
+    country_code: str = Field(default="+91", min_length=1, max_length=6)
+    phone_number: str = Field(min_length=6, max_length=20)
+
+
+class GoogleLinkPasswordRequest(BaseModel):
+    flow_token: str = Field(min_length=10, max_length=2048)
     password: str = Field(min_length=1, max_length=128)
 
 
+class RecoveryRequest(BaseModel):
+    channel: str = Field(pattern="^(email|sms)$")
+    email: Optional[EmailStr] = None
+    country_code: str = Field(default="+91", min_length=1, max_length=6)
+    phone_number: Optional[str] = Field(default=None, max_length=20)
+
+
+class RecoveryResetPasswordRequest(BaseModel):
+    reset_token: str = Field(min_length=10, max_length=2048)
+    new_password: str = Field(min_length=12, max_length=128)
+    confirm_password: str = Field(min_length=12, max_length=128)
+
+
+class ReauthenticateRequest(BaseModel):
+    password: Optional[str] = Field(default=None, max_length=128)
+    google_id_token: Optional[str] = Field(default=None, max_length=8192)
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: Optional[str] = Field(default=None, max_length=128)
+    new_password: str = Field(min_length=12, max_length=128)
+    confirm_password: str = Field(min_length=12, max_length=128)
+
+
+class ChangeEmailRequest(BaseModel):
+    new_email: EmailStr
+
+
+class ChangePhoneRequest(BaseModel):
+    country_code: str = Field(default="+91", min_length=1, max_length=6)
+    phone_number: str = Field(min_length=6, max_length=20)
+
+
+class ChangeContactVerifyRequest(BaseModel):
+    flow_token: str = Field(min_length=10, max_length=2048)
+    challenge_id: uuid.UUID
+    otp: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+
+
 class RefreshRequest(BaseModel):
-    refresh_token: str
+    refresh_token: Optional[str] = None
 
 
 class TokenResponse(BaseModel):
+    status: str = "authenticated"
     access_token: str
     refresh_token: str
     token_type: str = "bearer"
+    csrf_token: Optional[str] = None
+    expires_in: int = 900
     user: Dict[str, Any]
 
 

@@ -73,21 +73,27 @@ def seed_all(db: Session) -> None:
 
     # 2. Seed RBAC Users (separated roles so author != approver can be verified)
     seed_users = [
-        ("superadmin@janadhikar.org", "Aarav Sharma (Super Admin)", "super_admin", None),
-        ("editor@janadhikar.org", "Priya Nair (Content Editor)", "content_editor", None),
-        ("reviewer@janadhikar.org", "Rajesh Verma (Reviewer)", "reviewer", None),
-        ("approver@janadhikar.org", "Meera Iyer (Approver)", "approver", None),
-        ("citizen@janadhikar.org", "Ramesh Kumar (Citizen Demo)", "citizen", "UP"),
+        ("superadmin@janadhikar.org", "Aarav Sharma (Super Admin)", "super_admin", None, "+919000000001"),
+        ("editor@janadhikar.org", "Priya Nair (Content Editor)", "content_editor", None, "+919000000002"),
+        ("reviewer@janadhikar.org", "Rajesh Verma (Reviewer)", "reviewer", None, "+919000000003"),
+        ("approver@janadhikar.org", "Meera Iyer (Approver)", "approver", None, "+919000000004"),
+        ("citizen@janadhikar.org", "Ramesh Kumar (Citizen Demo)", "citizen", "UP", "+919000000005"),
     ]
     user_map: dict[str, User] = {}
-    for email, name, role, st_code in seed_users:
+    for email, name, role, st_code, phone in seed_users:
         u = User(
             email=email,
+            email_verified=True,
+            phone_number=phone,
+            phone_verified=True,
             full_name=name,
             password_hash=hash_password("JanAdhikar@2026!"),
+            authentication_provider="password",
+            account_status="active",
             role=role,
             assigned_state_code=st_code,
             is_active=True,
+            password_changed_at=now,
         )
         db.add(u)
         db.flush()

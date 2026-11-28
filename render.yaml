@@ -21,6 +21,8 @@ services:
         value: local_hash
       - key: CORS_ORIGINS
         value: https://janadhikar.vercel.app,https://janadhikar-web.onrender.com
+      - key: GOOGLE_REDIRECT_URI
+        value: https://janadhikar-web.onrender.com/auth/google/callback
 
   - type: web
     name: janadhikar-web
