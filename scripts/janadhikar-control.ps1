@@ -66,7 +66,7 @@ function Start-JanAdhikar {
     if (-not (Test-Path $BackendPython)) {
         throw "Python virtual environment not found at $BackendPython. Run setup first."
     }
-    if (-not (Test-Path (Join-Path $FrontendDir ".next"))) {
+    if (-not (Test-Path (Join-Path $FrontendDir "out"))) {
         Write-Host "[JanAdhikar] Building frontend production bundle..." -ForegroundColor Cyan
         Push-Location $FrontendDir
         npm run build

@@ -28,6 +28,7 @@ interface AppContextValue {
   user: AuthUser | null;
   accessToken: string | null;
   authReady: boolean;
+  apiWaking: boolean;
   setAuthSession: (user: AuthUser | null, accessToken?: string | null, refreshToken?: string | null) => void;
   logout: () => Promise<void>;
   t: (typeof UI_TEXT)["en"] | (typeof UI_TEXT)["hi"];
@@ -40,11 +41,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [stateCode, setStateCodeState] = useState<string>("");
   const [highContrast, setHighContrastState] = useState(false);
   const [user, setUser] = useState<AuthUser | null>(null);
-  // Keep accessToken in React memory only (never persist JWTs in localStorage!)
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [apiWaking, setApiWaking] = useState(false);
 
   useEffect(() => {
+    const onApiStatus = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ status: "waking" | "ready" }>).detail;
+      if (detail?.status === "waking") setApiWaking(true);
+      if (detail?.status === "ready") setApiWaking(false);
+    };
+    window.addEventListener("ja:api-status", onApiStatus);
+
     try {
       const savedLang = localStorage.getItem("ja_lang") as Lang | null;
       if (savedLang === "en" || savedLang === "hi") setLangState(savedLang);
@@ -52,7 +60,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (savedState) setStateCodeState(savedState);
       const savedContrast = localStorage.getItem("ja_contrast") === "1";
       setHighContrastState(savedContrast);
-      // Clean up any legacy token storage keys
       localStorage.removeItem("ja_access_token");
       localStorage.removeItem("ja_refresh_token");
       localStorage.removeItem("ja_user");
@@ -60,11 +67,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // ignore storage errors
     }
 
-    // Hydrate authenticated session silently via HttpOnly cookie + CSRF cookie
+    // Silent background backend warm-up on initial load so API is awake before user submits forms
+    apiFetch("/auth/google/config", { maxRetries: 4 }).catch(() => {});
+
     const hasCsrf = typeof document !== "undefined" && document.cookie.includes("ja_csrf_token=");
     if (!hasCsrf) {
       setAuthReady(true);
-      return;
+      return () => window.removeEventListener("ja:api-status", onApiStatus);
     }
 
     apiFetch("/users/me")
@@ -84,6 +93,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       })
       .finally(() => setAuthReady(true));
+
+    return () => window.removeEventListener("ja:api-status", onApiStatus);
   }, []);
 
   useEffect(() => {
@@ -143,11 +154,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         user,
         accessToken,
         authReady,
+        apiWaking,
         setAuthSession,
         logout,
         t: UI_TEXT[lang],
       }}
     >
+      {apiWaking && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="bg-amber-50 border-b border-amber-200 text-amber-900 text-xs py-1.5 px-4 text-center font-medium"
+        >
+          Connecting to secure JanAdhikar data service — automatic retry in progress...
+        </div>
+      )}
       {children}
     </AppContext.Provider>
   );

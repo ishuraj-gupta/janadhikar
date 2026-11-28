@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ExternalLink, Filter, Search } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { apiFetch } from "@/lib/api";
+import { SkeletonCards } from "@/components/SkeletonCards";
 
 export default function SchemesPage() {
   const { lang } = useApp();
@@ -140,7 +141,7 @@ export default function SchemesPage() {
 
       {/* Results */}
       {loading ? (
-        <div className="text-sm text-muted py-8">Loading verified government schemes...</div>
+        <SkeletonCards count={6} />
       ) : schemes.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-muted">
           No verified schemes matched your filters. Try clearing one of the filters.

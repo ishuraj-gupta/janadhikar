@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { apiFetch } from "@/lib/api";
+import { DetailPageSkeleton } from "@/components/SkeletonCards";
 import { CountryPhoneInput } from "@/components/auth/CountryPhoneInput";
 import { OtpVerificationCard } from "@/components/auth/OtpVerificationCard";
 import { PasswordInput, validatePasswordClient } from "@/components/auth/PasswordInput";
@@ -85,7 +86,7 @@ export default function UserDashboardPage() {
   }, [authReady, user?.id, accessToken]);
 
   if (!authReady) {
-    return <div className="max-w-3xl mx-auto px-4 py-14 text-center text-sm text-muted">Verifying secure session...</div>;
+    return <DetailPageSkeleton />;
   }
 
   if (!user) {

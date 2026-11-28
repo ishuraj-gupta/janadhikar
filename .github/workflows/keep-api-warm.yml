@@ -1,0 +1,13 @@
+name: Keep JanAdhikar API Warm
+
+on:
+  schedule:
+    - cron: "*/12 * * * *"
+  workflow_dispatch:
+
+jobs:
+  keep-warm:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping JanAdhikar API Health
+        run: curl -fsS -m 55 https://janadhikar-api.onrender.com/health
