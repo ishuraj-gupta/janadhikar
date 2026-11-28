@@ -1,0 +1,102 @@
+"""Rate limiting and caching with Redis support and automatic in-memory fallback."""
+
+from collections import defaultdict
+import threading
+import time
+from typing import Any, Optional
+
+from fastapi import HTTPException, Request, status
+
+from app.core.config import get_settings
+from app.core.security import get_client_ip_hash
+
+settings = get_settings()
+
+_lock = threading.Lock()
+_memory_buckets: dict[str, list[float]] = defaultdict(list)
+_memory_cache: dict[str, tuple[float, Any]] = {}
+_redis_client = None
+
+
+def _get_redis():
+    global _redis_client
+    if not settings.redis_url:
+        return None
+    if _redis_client is not None:
+        return _redis_client
+    try:
+        import redis
+        client = redis.from_url(settings.redis_url, decode_responses=True, socket_connect_timeout=1)
+        client.ping()
+        _redis_client = client
+        return _redis_client
+    except Exception:
+        return None
+
+
+def enforce_rate_limit(scope: str, limit_per_minute: int):
+    """FastAPI dependency enforcing sliding-window rate limits per IP hash."""
+    def _limiter(request: Request):
+        key = f"rl:{scope}:{get_client_ip_hash(request)}"
+        now = time.time()
+        r = _get_redis()
+        if r is not None:
+            try:
+                pipe = r.pipeline()
+                pipe.zremrangebyscore(key, 0, now - 60)
+                pipe.zadd(key, {f"{now}": now})
+                pipe.zcard(key)
+                pipe.expire(key, 65)
+                _, _, count, _ = pipe.execute()
+                if count > limit_per_minute:
+                    raise HTTPException(
+                        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                        detail="Too many requests. Please wait a moment and try again.",
+                    )
+                return
+            except HTTPException:
+                raise
+            except Exception:
+                pass
+
+        with _lock:
+            timestamps = [t for t in _memory_buckets[key] if t > now - 60]
+            timestamps.append(now)
+            _memory_buckets[key] = timestamps
+            if len(timestamps) > limit_per_minute:
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Too many requests. Please wait a moment and try again.",
+                )
+
+    return _limiter
+
+
+def cache_get(key: str) -> Optional[str]:
+    r = _get_redis()
+    if r is not None:
+        try:
+            return r.get(key)
+        except Exception:
+            pass
+    with _lock:
+        item = _memory_cache.get(key)
+        if not item:
+            return None
+        expires_at, value = item
+        if time.time() > expires_at:
+            _memory_cache.pop(key, None)
+            return None
+        return value
+
+
+def cache_set(key: str, value: str, ttl_seconds: int = 120) -> None:
+    r = _get_redis()
+    if r is not None:
+        try:
+            r.setex(key, ttl_seconds, value)
+            return
+        except Exception:
+            pass
+    with _lock:
+        _memory_cache[key] = (time.time() + ttl_seconds, value)

@@ -1,0 +1,260 @@
+"use client";
+
+import React, { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { AlertTriangle, CheckCircle2, Download, Printer } from "lucide-react";
+import { useApp } from "@/context/AppContext";
+import { apiFetch } from "@/lib/api";
+
+function DocumentGeneratorInner() {
+  const { lang, accessToken } = useApp();
+  const searchParams = useSearchParams();
+  const initialTpl = searchParams.get("template") || "";
+
+  const [templates, setTemplates] = useState<any[]>([]);
+  const [selectedSlug, setSelectedSlug] = useState(initialTpl);
+  const [docLang, setDocLang] = useState<"en" | "hi">(lang);
+  const [fields, setFields] = useState<Record<string, string>>({});
+  const [previewText, setPreviewText] = useState("");
+  const [previewTitle, setPreviewTitle] = useState("");
+  const [requiredDocs, setRequiredDocs] = useState<string[]>([]);
+  const [disclaimer, setDisclaimer] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    apiFetch("/templates")
+      .then((res) => {
+        const list = res.items || [];
+        setTemplates(list);
+        if (!selectedSlug && list.length > 0) {
+          setSelectedSlug(list[0].slug);
+        }
+      })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const currentTpl = templates.find((t) => t.slug === selectedSlug);
+
+  useEffect(() => {
+    if (!currentTpl) return;
+    const defaults: Record<string, string> = {};
+    for (const f of currentTpl.fields_schema || []) {
+      if (f.default) defaults[f.key] = f.default;
+    }
+    setFields(defaults);
+    setRequiredDocs(currentTpl.required_documents || []);
+    setPreviewText("");
+  }, [selectedSlug, templates]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const generateDraft = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentTpl) return;
+    setError("");
+    setLoading(true);
+    try {
+      const res = await apiFetch("/ai/draft", {
+        method: "POST",
+        token: accessToken,
+        body: JSON.stringify({
+          template_slug: currentTpl.slug,
+          language: docLang,
+          fields,
+        }),
+      });
+      setPreviewTitle(res.title);
+      setPreviewText(res.rendered_content);
+      setRequiredDocs(res.required_documents || []);
+      setDisclaimer(res.disclaimer || "");
+    } catch (err: any) {
+      setError(err.message || "Unable to generate draft.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const downloadTextFile = () => {
+    if (!previewText) return;
+    const blob = new Blob([`${previewTitle}\n${"=".repeat(40)}\n\n${previewText}\n\n---\n${disclaimer}`], {
+      type: "text/plain;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${selectedSlug}-${docLang}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
+      <div className="no-print">
+        <h1 className="text-3xl font-bold text-secondary">
+          {lang === "hi" ? "आवेदन एवं शिकायत पत्र जनरेटर" : "Application & Document Generator"}
+        </h1>
+        <p className="text-muted mt-2">
+          {lang === "hi"
+            ? "हिंदी या अंग्रेजी में पेशेवर सरकारी आवेदन, सुधार अनुरोध और शिकायत पत्र तैयार करें, संपादित करें और PDF के रूप में प्रिंट/डाउनलोड करें।"
+            : "Prepare editable, print-ready Hindi & English applications, grievance letters, and correction requests with required document checklists."}
+        </p>
+
+        <div className="mt-4 bg-amber-50 border border-amber-200 rounded-xl p-3 flex items-start gap-2.5 text-xs text-amber-900">
+          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+          <span>
+            Never enter Aadhaar numbers, OTPs, banking PINs, or account passwords. Local-first generation with strict safety validation.
+          </span>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+        {/* Form Panel */}
+        <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-5 no-print">
+          <div>
+            <label htmlFor="tpl-select" className="block text-sm font-semibold text-secondary mb-1.5">
+              Select Document Template
+            </label>
+            <select
+              id="tpl-select"
+              value={selectedSlug}
+              onChange={(e) => setSelectedSlug(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-primary"
+            >
+              {templates.map((t) => (
+                <option key={t.slug} value={t.slug}>
+                  {docLang === "hi" ? t.title_hi : t.title_en}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <span className="block text-sm font-semibold text-secondary mb-1.5">Template Language</span>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setDocLang("en")}
+                className={`flex-1 py-2 rounded-xl text-sm font-semibold border ${
+                  docLang === "en" ? "bg-primary text-white border-primary" : "bg-white text-secondary border-slate-300"
+                }`}
+              >
+                English
+              </button>
+              <button
+                type="button"
+                onClick={() => setDocLang("hi")}
+                className={`flex-1 py-2 rounded-xl text-sm font-semibold border ${
+                  docLang === "hi" ? "bg-primary text-white border-primary" : "bg-white text-secondary border-slate-300"
+                }`}
+              >
+                हिन्दी (Hindi)
+              </button>
+            </div>
+          </div>
+
+          {currentTpl && (
+            <form onSubmit={generateDraft} className="space-y-3.5">
+              {currentTpl.fields_schema?.map((f: any) => (
+                <div key={f.key}>
+                  <label className="block text-xs font-semibold text-secondary mb-1">
+                    {docLang === "hi" ? f.label_hi : f.label_en}
+                    {f.required && <span className="text-red-600"> *</span>}
+                  </label>
+                  <input
+                    type="text"
+                    required={!!f.required}
+                    value={fields[f.key] || ""}
+                    onChange={(e) => setFields({ ...fields, [f.key]: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                  />
+                </div>
+              ))}
+
+              {error && (
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">{error}</div>
+              )}
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full py-3 rounded-xl bg-primary text-white font-semibold text-sm hover:bg-emerald-800 transition min-h-[44px]"
+              >
+                {loading ? "Generating..." : "Generate Editable Preview"}
+              </button>
+            </form>
+          )}
+        </div>
+
+        {/* Editable Print-Ready Preview */}
+        <div className="lg:col-span-7 space-y-5">
+          <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm print-document-sheet space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3 no-print">
+              <h2 className="font-bold text-lg text-secondary">
+                {previewTitle || "Document Preview"}
+              </h2>
+              {previewText && (
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-secondary text-white text-xs font-semibold hover:bg-slate-800"
+                  >
+                    <Printer className="w-3.5 h-3.5" /> Print / Save PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={downloadTextFile}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 text-secondary text-xs font-semibold hover:bg-slate-50"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Download .TXT
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {previewText ? (
+              <>
+                <textarea
+                  value={previewText}
+                  onChange={(e) => setPreviewText(e.target.value)}
+                  rows={18}
+                  aria-label="Editable document preview"
+                  className="w-full font-sans text-sm text-ink leading-relaxed border border-slate-200 rounded-xl p-4 focus:outline-none focus:ring-2 focus:ring-primary"
+                />
+                {disclaimer && (
+                  <p className="text-xs text-muted border-t border-slate-100 pt-3">{disclaimer}</p>
+                )}
+              </>
+            ) : (
+              <div className="py-16 text-center text-sm text-muted">
+                Fill the guided form on the left and click <strong>Generate Editable Preview</strong> to create your print-ready application or grievance letter.
+              </div>
+            )}
+          </div>
+
+          {requiredDocs.length > 0 && (
+            <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm no-print">
+              <h3 className="font-bold text-sm text-secondary mb-2.5">Required Enclosures Checklist</h3>
+              <ul className="space-y-1.5 text-sm text-ink">
+                {requiredDocs.map((d, idx) => (
+                  <li key={idx} className="flex items-start gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-accent shrink-0 mt-0.5" />
+                    <span>{d}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function DocumentsPage() {
+  return (
+    <Suspense fallback={<div className="max-w-6xl mx-auto p-8 text-muted">Loading Document Generator...</div>}>
+      <DocumentGeneratorInner />
+    </Suspense>
+  );
+}
