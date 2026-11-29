@@ -144,7 +144,7 @@ def ai_chat(
     }
 
 
-@router.post("/classify")
+@router.post("/classify", dependencies=[Depends(enforce_rate_limit("ai_classify", settings.rate_limit_ai_per_minute))])
 def ai_classify(payload: AIClassifyRequest, db: Session = Depends(get_db)):
     lang = detect_language(payload.query, payload.language)
     intent = classify_intent(payload.query)
@@ -158,7 +158,7 @@ def ai_classify(payload: AIClassifyRequest, db: Session = Depends(get_db)):
     }
 
 
-@router.post("/diagnose")
+@router.post("/diagnose", dependencies=[Depends(enforce_rate_limit("ai_diagnose", settings.rate_limit_ai_per_minute))])
 def ai_diagnose(payload: AIDiagnoseRequest, db: Session = Depends(get_db)):
     pt = db.query(ProblemType).filter(ProblemType.slug == payload.problem_slug).first()
     if not pt:
@@ -210,7 +210,7 @@ def ai_diagnose(payload: AIDiagnoseRequest, db: Session = Depends(get_db)):
     }
 
 
-@router.post("/eligibility-check")
+@router.post("/eligibility-check", dependencies=[Depends(enforce_rate_limit("ai_eligibility", settings.rate_limit_ai_per_minute))])
 def ai_eligibility_check(payload: AIEligibilityRequest, db: Session = Depends(get_db)):
     try:
         uid = uuid.UUID(payload.scheme_id)

@@ -8,7 +8,7 @@ from typing import Any, Optional
 from fastapi import HTTPException, Request, status
 
 from app.core.config import get_settings
-from app.core.security import get_client_ip_hash
+from app.core.security import get_client_ip_hash, hash_identifier
 
 settings = get_settings()
 
@@ -34,45 +34,50 @@ def _get_redis():
         return None
 
 
-def enforce_rate_limit(scope: str, limit_per_minute: int):
-    """FastAPI dependency enforcing sliding-window rate limits per IP hash."""
-    def _limiter(request: Request):
-        key = f"rl:{scope}:{get_client_ip_hash(request)}"
-        now = time.time()
-        r = _get_redis()
-        if r is not None:
-            try:
-                pipe = r.pipeline()
-                pipe.zremrangebyscore(key, 0, now - 60)
-                pipe.zadd(key, {f"{now}": now})
-                pipe.zcard(key)
-                pipe.expire(key, 65)
-                _, _, count, _ = pipe.execute()
-                if count > limit_per_minute:
-                    raise HTTPException(
-                        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                        detail="Too many requests. Please wait a moment and try again.",
-                    )
-                return
-            except HTTPException:
-                raise
-            except Exception:
-                pass
-
-        with _lock:
-            if len(_memory_buckets) > 2000:
-                cutoff = now - 60
-                stale_keys = [k for k, ts in _memory_buckets.items() if not ts or ts[-1] <= cutoff]
-                for sk in stale_keys:
-                    _memory_buckets.pop(sk, None)
-            timestamps = [t for t in _memory_buckets[key] if t > now - 60]
-            timestamps.append(now)
-            _memory_buckets[key] = timestamps
-            if len(timestamps) > limit_per_minute:
+def check_rate_limit_key(scope: str, identifier: str, limit_per_minute: int) -> None:
+    """Enforce sliding-window rate limit for an arbitrary keyed dimension (account, email, phone, IP)."""
+    key = f"rl:{scope}:{hash_identifier(identifier)[:32]}"
+    now = time.time()
+    r = _get_redis()
+    if r is not None:
+        try:
+            pipe = r.pipeline()
+            pipe.zremrangebyscore(key, 0, now - 60)
+            pipe.zadd(key, {f"{now}": now})
+            pipe.zcard(key)
+            pipe.expire(key, 65)
+            _, _, count, _ = pipe.execute()
+            if count > limit_per_minute:
                 raise HTTPException(
                     status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                     detail="Too many requests. Please wait a moment and try again.",
                 )
+            return
+        except HTTPException:
+            raise
+        except Exception:
+            pass
+
+    with _lock:
+        if len(_memory_buckets) > 2000:
+            cutoff = now - 60
+            stale_keys = [k for k, ts in _memory_buckets.items() if not ts or ts[-1] <= cutoff]
+            for sk in stale_keys:
+                _memory_buckets.pop(sk, None)
+        timestamps = [t for t in _memory_buckets[key] if t > now - 60]
+        timestamps.append(now)
+        _memory_buckets[key] = timestamps
+        if len(timestamps) > limit_per_minute:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many requests. Please wait a moment and try again.",
+            )
+
+
+def enforce_rate_limit(scope: str, limit_per_minute: int):
+    """FastAPI dependency enforcing sliding-window rate limits per IP hash."""
+    def _limiter(request: Request):
+        check_rate_limit_key(scope, get_client_ip_hash(request), limit_per_minute)
 
     return _limiter
 

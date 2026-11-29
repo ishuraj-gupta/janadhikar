@@ -9,14 +9,16 @@ from app.core.config import get_settings
 settings = get_settings()
 
 connect_args = {}
+engine_kwargs: dict = {"pool_pre_ping": True, "future": True}
 if settings.database_url.startswith("sqlite"):
     connect_args = {"check_same_thread": False}
+else:
+    engine_kwargs.update({"pool_size": 5, "max_overflow": 10, "pool_recycle": 300})
 
 engine = create_engine(
     settings.database_url,
     connect_args=connect_args,
-    pool_pre_ping=True,
-    future=True,
+    **engine_kwargs,
 )
 
 if settings.database_url.startswith("sqlite"):

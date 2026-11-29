@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 
 from app.core.config import get_settings
 from app.core.database import Base, SessionLocal, engine
-from app.db.seed import seed_all
+from app.db.seed import harden_legacy_demo_accounts, seed_all
 from app.routers import admin, ai, auth, cases, public, schemes, users
 
 settings = get_settings()
@@ -23,6 +23,7 @@ async def lifespan(_app: FastAPI):
     db = SessionLocal()
     try:
         seed_all(db)
+        harden_legacy_demo_accounts(db)
     finally:
         db.close()
     yield

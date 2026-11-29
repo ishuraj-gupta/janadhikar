@@ -2,6 +2,9 @@
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+import base64
+import hashlib
+import hmac
 import secrets
 import time
 from typing import Any, Optional, Protocol
@@ -66,6 +69,7 @@ def verify_google_jwt_with_keys(
     id_token: str,
     expected_audience: str,
     jwks_keys: list[dict[str, Any]],
+    expected_nonce: Optional[str] = None,
 ) -> GoogleIdentity:
     if not expected_audience:
         raise HTTPException(
@@ -112,6 +116,8 @@ def verify_google_jwt_with_keys(
     iss = claims.get("iss")
     if iss not in VALID_GOOGLE_ISSUERS:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Google token issuer.")
+    if expected_nonce is not None and claims.get("nonce") != expected_nonce:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Google token nonce mismatch.")
 
     email = str(claims.get("email") or "").strip().lower()
     email_verified = claims.get("email_verified") is True
@@ -183,6 +189,19 @@ class ProductionGoogleOAuthService:
         except jwt.InvalidTokenError:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid Google OAuth state parameter.")
 
+    def _pkce_verifier(self, jti: str) -> str:
+        """Derive a stateless, server-only PKCE verifier from SECRET_KEY and state JTI."""
+        raw = hmac.new(
+            self.settings.secret_key.encode("utf-8"),
+            f"pkce:{jti}".encode("utf-8"),
+            hashlib.sha256,
+        ).digest()
+        return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+    def _pkce_challenge(self, verifier: str) -> str:
+        digest = hashlib.sha256(verifier.encode("ascii")).digest()
+        return base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
+
     def build_authorization_url(self, state_token: str, redirect_uri: str | None = None) -> str:
         if not self.settings.google_client_id:
             raise HTTPException(
@@ -190,6 +209,14 @@ class ProductionGoogleOAuthService:
                 detail="Google Sign-In is not configured on this server (missing GOOGLE_CLIENT_ID).",
             )
         cb_uri = self._validate_redirect_uri(redirect_uri)
+        state_claims = jwt.decode(
+            state_token,
+            self.settings.secret_key,
+            algorithms=[self.settings.jwt_algorithm],
+            options={"verify_exp": False},
+        )
+        verifier = self._pkce_verifier(str(state_claims.get("jti", "")))
+        challenge = self._pkce_challenge(verifier)
         from urllib.parse import urlencode
 
         params = urlencode(
@@ -199,28 +226,43 @@ class ProductionGoogleOAuthService:
                 "response_type": "code",
                 "scope": "openid email profile",
                 "state": state_token,
+                "nonce": str(state_claims.get("nonce", "")),
+                "code_challenge": challenge,
+                "code_challenge_method": "S256",
                 "prompt": "select_account",
                 "access_type": "online",
             }
         )
         return f"{GOOGLE_AUTH_URL}?{params}"
 
-    def exchange_code_for_identity(self, code: str, redirect_uri: str | None = None) -> GoogleIdentity:
+    def exchange_code_for_identity(
+        self,
+        code: str,
+        redirect_uri: str | None = None,
+        *,
+        state_payload: dict[str, Any] | None = None,
+    ) -> GoogleIdentity:
         if not (self.settings.google_client_id and self.settings.google_client_secret):
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Google OAuth credentials (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET) are not configured.",
             )
         cb_uri = redirect_uri or self.settings.google_redirect_uri
+        token_form = {
+            "code": code,
+            "client_id": self.settings.google_client_id,
+            "client_secret": self.settings.google_client_secret,
+            "redirect_uri": cb_uri,
+            "grant_type": "authorization_code",
+        }
+        expected_nonce: Optional[str] = None
+        if state_payload and state_payload.get("jti"):
+            token_form["code_verifier"] = self._pkce_verifier(str(state_payload["jti"]))
+            expected_nonce = state_payload.get("nonce")
+
         resp = httpx.post(
             GOOGLE_TOKEN_URL,
-            data={
-                "code": code,
-                "client_id": self.settings.google_client_id,
-                "client_secret": self.settings.google_client_secret,
-                "redirect_uri": cb_uri,
-                "grant_type": "authorization_code",
-            },
+            data=token_form,
             timeout=12.0,
         )
         if resp.status_code >= 400:
@@ -229,16 +271,16 @@ class ProductionGoogleOAuthService:
         id_token = token_data.get("id_token")
         if not id_token:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Google response missing ID token.")
-        return self.verify_id_token(id_token)
+        return self.verify_id_token(id_token, expected_nonce=expected_nonce)
 
-    def verify_id_token(self, id_token: str) -> GoogleIdentity:
+    def verify_id_token(self, id_token: str, expected_nonce: Optional[str] = None) -> GoogleIdentity:
         keys = _fetch_google_jwks(force_refresh=False)
         try:
-            return verify_google_jwt_with_keys(id_token, self.settings.google_client_id, keys)
+            return verify_google_jwt_with_keys(id_token, self.settings.google_client_id, keys, expected_nonce=expected_nonce)
         except HTTPException as exc:
             if "Unknown Google signing key" in str(exc.detail):
                 keys = _fetch_google_jwks(force_refresh=True)
-                return verify_google_jwt_with_keys(id_token, self.settings.google_client_id, keys)
+                return verify_google_jwt_with_keys(id_token, self.settings.google_client_id, keys, expected_nonce=expected_nonce)
             raise
 
 

@@ -498,3 +498,114 @@ def test_google_signin_activates_without_sms_deadlock_when_sms_disabled():
             app.dependency_overrides[get_google_oauth_service] = prev_google
         else:
             app.dependency_overrides.pop(get_google_oauth_service, None)
+
+
+def test_google_pkce_nonce_and_per_target_rate_limit():
+    from urllib.parse import parse_qs, urlparse
+    from app.core.google_oauth import ProductionGoogleOAuthService, verify_google_jwt_with_keys
+    from app.core.rate_limit import check_rate_limit_key
+    from tests.test_auth_security_full import _rsa_pub_jwk, _sign_google_token, _TEST_GOOGLE_CLIENT_ID
+
+    svc = ProductionGoogleOAuthService(
+        Settings(
+            secret_key="zt-strong-test-secret-32-chars-minimum-1234",
+            google_client_id=_TEST_GOOGLE_CLIENT_ID,
+            google_redirect_uri="http://localhost:3000/auth/google/callback",
+            cors_origins="http://localhost:3000",
+        )
+    )
+    state_tok = svc.create_oauth_state("http://localhost:3000/auth/google/callback")
+    auth_url = svc.build_authorization_url(state_tok, "http://localhost:3000/auth/google/callback")
+    qs = parse_qs(urlparse(auth_url).query)
+    assert qs["code_challenge_method"] == ["S256"]
+    assert len(qs["code_challenge"][0]) >= 40
+    assert len(qs["nonce"][0]) >= 16
+
+    # Mismatched OIDC nonce must be rejected (401)
+    tok_no_nonce = _sign_google_token(sub="gsub-nonce-1", email="nonce@example.org")
+    with pytest.raises(Exception) as exc_info:
+        verify_google_jwt_with_keys(
+            tok_no_nonce,
+            _TEST_GOOGLE_CLIENT_ID,
+            [_rsa_pub_jwk],
+            expected_nonce=qs["nonce"][0],
+        )
+    assert exc_info.value.status_code == 401
+
+    # Per-target rate limiting enforces cap independent of client IP
+    for _ in range(5):
+        check_rate_limit_key("zt_target_rl", "victim@example.org", 5)
+    with pytest.raises(Exception) as rl_exc:
+        check_rate_limit_key("zt_target_rl", "victim@example.org", 5)
+    assert rl_exc.value.status_code == 429
+
+
+def test_harden_legacy_demo_accounts_and_operator_promotion():
+    from app.core.config import get_settings
+    from app.db.seed import harden_legacy_demo_accounts
+
+    harden_db_path = os.path.join(tempfile.gettempdir(), f"janadhikar_harden_{uuid.uuid4().hex}.db")
+    h_engine = create_engine(f"sqlite:///{harden_db_path}", connect_args={"check_same_thread": False})
+    HSession = sessionmaker(bind=h_engine)
+    Base.metadata.create_all(bind=h_engine)
+
+    old_env = os.environ.get("ENVIRONMENT")
+    old_secret = os.environ.get("SECRET_KEY")
+    old_op = os.environ.get("BOOTSTRAP_SUPERADMIN_EMAIL")
+    try:
+        hdb = HSession()
+        # Simulate pre-hardening seeded demo admin + real verified operator user
+        demo_admin = User(
+            email="superadmin@janadhikar.org",
+            email_verified=True,
+            phone_number="+919000000001",
+            phone_verified=True,
+            full_name="Demo SuperAdmin",
+            password_hash=hash_password("JanAdhikar@2026!"),
+            authentication_provider="password",
+            account_status="active",
+            role="super_admin",
+            is_active=True,
+        )
+        op_user = User(
+            email="operator@example.org",
+            email_verified=True,
+            phone_number=None,
+            phone_verified=False,
+            full_name="Real Operator",
+            password_hash=None,
+            authentication_provider="google",
+            google_sub="gsub-op-1",
+            account_status="active",
+            role="citizen",
+            is_active=True,
+        )
+        hdb.add_all([demo_admin, op_user])
+        hdb.commit()
+
+        os.environ["ENVIRONMENT"] = "production"
+        os.environ["SECRET_KEY"] = "a-very-strong-random-32-plus-char-prod-secret"
+        os.environ["BOOTSTRAP_SUPERADMIN_EMAIL"] = "operator@example.org"
+        get_settings.cache_clear()
+
+        result = harden_legacy_demo_accounts(hdb)
+        assert result["disabled_demo_accounts"] == 1
+        assert result["promoted_superadmins"] == 1
+
+        hdb.refresh(demo_admin)
+        hdb.refresh(op_user)
+        assert demo_admin.is_active is False
+        assert demo_admin.account_status == "system_disabled"
+        assert demo_admin.password_hash is None
+        assert op_user.role == "super_admin"
+        hdb.close()
+    finally:
+        for k, v in [("ENVIRONMENT", old_env), ("SECRET_KEY", old_secret), ("BOOTSTRAP_SUPERADMIN_EMAIL", old_op)]:
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        get_settings.cache_clear()
+        h_engine.dispose()
+        if os.path.exists(harden_db_path):
+            os.remove(harden_db_path)

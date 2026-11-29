@@ -11,7 +11,12 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.database import get_db
-from app.core.google_oauth import GoogleIdentity, GoogleVerifierBackend, get_google_oauth_service
+from app.core.google_oauth import (
+    GoogleIdentity,
+    GoogleVerifierBackend,
+    ProductionGoogleOAuthService,
+    get_google_oauth_service,
+)
 from app.core.notifications import (
     NotificationBackend,
     get_notification_service,
@@ -25,7 +30,7 @@ from app.core.otp_service import (
     record_security_event,
     verify_otp_challenge,
 )
-from app.core.rate_limit import enforce_rate_limit
+from app.core.rate_limit import check_rate_limit_key, enforce_rate_limit
 from app.core.security import (
     clear_auth_cookies,
     create_access_token,
@@ -291,6 +296,8 @@ def register_start(
 
     email = payload.email.lower().strip()
     phone_e164 = normalize_phone_e164(payload.country_code, payload.phone_number)
+    check_rate_limit_key("auth_register_email", email, 10)
+    check_rate_limit_key("auth_register_phone", phone_e164, 10)
     validate_password_strength(
         payload.password,
         confirm_password=payload.confirm_password,
@@ -541,6 +548,7 @@ def login_email_start(
     notifier: NotificationBackend = Depends(get_notification_service),
 ):
     email = payload.email.lower().strip()
+    check_rate_limit_key("auth_login_account", email, 10)
     user = db.query(User).filter(User.email == email).first()
     verified_user = _validate_password_credentials(
         db, user=user, password=payload.password, channel="email", request=request
@@ -589,6 +597,7 @@ def login_phone_start(
     notifier: NotificationBackend = Depends(get_notification_service),
 ):
     phone_e164 = normalize_phone_e164(payload.country_code, payload.phone_number)
+    check_rate_limit_key("auth_login_account", phone_e164, 10)
     user = db.query(User).filter(User.phone_number == phone_e164).first()
     verified_user = _validate_password_credentials(
         db, user=user, password=payload.password, channel="sms", request=request
@@ -693,6 +702,7 @@ def resend_otp(
 ):
     flow = decode_flow_token(payload.flow_token)
     flow_hash = hash_identifier(payload.flow_token)
+    check_rate_limit_key("auth_otp_resend_flow", flow_hash, 10)
     latest = (
         db.query(OTPChallenge)
         .filter(OTPChallenge.flow_token_hash == flow_hash, OTPChallenge.purpose == payload.purpose)
@@ -964,7 +974,10 @@ def google_oauth_callback(
     if payload.redirect_uri and state_cb and payload.redirect_uri.strip() != state_cb:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="OAuth redirect URI mismatch.")
     cb_uri = state_cb or payload.redirect_uri
-    identity = google.exchange_code_for_identity(payload.code, redirect_uri=cb_uri)
+    if isinstance(google, ProductionGoogleOAuthService):
+        identity = google.exchange_code_for_identity(payload.code, redirect_uri=cb_uri, state_payload=state_payload)
+    else:
+        identity = google.exchange_code_for_identity(payload.code, redirect_uri=cb_uri)
     return _handle_google_identity(
         db,
         identity=identity,
@@ -997,6 +1010,7 @@ def google_phone_send(
         )
 
     phone_e164 = normalize_phone_e164(payload.country_code, payload.phone_number)
+    check_rate_limit_key("auth_google_phone", phone_e164, 10)
     other = db.query(User).filter(User.phone_number == phone_e164, User.id != user.id).first()
     if other and (other.phone_verified or other.account_status != "pending_verification"):
         raise HTTPException(
@@ -1209,6 +1223,7 @@ def recovery_request(
         if not payload.email:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Email address is required.")
         target = payload.email.lower().strip()
+        check_rate_limit_key("auth_recovery_target", f"email:{target}", 10)
         masked = mask_email(target)
         user = (
             db.query(User)
@@ -1219,6 +1234,7 @@ def recovery_request(
         if not payload.phone_number:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Phone number is required.")
         target = normalize_phone_e164(payload.country_code, payload.phone_number)
+        check_rate_limit_key("auth_recovery_target", f"sms:{target}", 10)
         masked = mask_phone(target)
         user = (
             db.query(User)

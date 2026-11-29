@@ -6,9 +6,10 @@ from sqlalchemy.orm import Session
 
 from app.ai.providers import get_embedding_provider
 from app.core.config import get_settings
-from app.core.security import hash_password
+from app.core.security import hash_password, verify_password
 from app.db.seed_states import STATES_AND_UTS
 from app.models.models import (
+    AuditLog,
     Category,
     DiagnosticRule,
     District,
@@ -26,8 +27,78 @@ from app.models.models import (
     TemplateVersion,
     User,
     UserPreference,
+    UserSession,
     VerificationRecord,
 )
+
+
+def harden_legacy_demo_accounts(db: Session) -> dict[str, int]:
+    """In production, disable any legacy seeded demo accounts still carrying the public seed password,
+    and optionally promote an explicitly configured verified operator via BOOTSTRAP_SUPERADMIN_EMAIL.
+    """
+    if get_settings().environment.lower() != "production":
+        return {"disabled_demo_accounts": 0, "promoted_superadmins": 0}
+
+    now = datetime.now(timezone.utc)
+    demo_emails = {
+        "superadmin@janadhikar.org",
+        "editor@janadhikar.org",
+        "reviewer@janadhikar.org",
+        "approver@janadhikar.org",
+        "citizen@janadhikar.org",
+    }
+    disabled_count = 0
+    for u in db.query(User).filter(User.email.in_(demo_emails)).all():
+        if u.password_hash and verify_password("JanAdhikar@2026!", u.password_hash):
+            u.password_hash = None
+            u.account_status = "system_disabled"
+            u.is_active = False
+            u.session_version += 1
+            for sess in db.query(UserSession).filter(UserSession.user_id == u.id, UserSession.revoked_at.is_(None)).all():
+                sess.revoked_at = now
+            db.add(
+                AuditLog(
+                    actor_id=None,
+                    action="legacy_demo_seed_disabled",
+                    resource_type="user",
+                    resource_id=str(u.id),
+                    details_json={"email": u.email},
+                    ip_hash="system-startup",
+                )
+            )
+            disabled_count += 1
+
+    promoted_count = 0
+    op_email = os.getenv("BOOTSTRAP_SUPERADMIN_EMAIL", "").strip().lower()
+    if op_email and op_email not in demo_emails:
+        op_user = (
+            db.query(User)
+            .filter(
+                User.email == op_email,
+                User.email_verified == True,  # noqa: E712
+                User.is_active == True,  # noqa: E712
+                User.account_status == "active",
+            )
+            .first()
+        )
+        if op_user and op_user.role != "super_admin":
+            op_user.role = "super_admin"
+            op_user.session_version += 1
+            db.add(
+                AuditLog(
+                    actor_id=None,
+                    action="bootstrap_superadmin_promoted",
+                    resource_type="user",
+                    resource_id=str(op_user.id),
+                    details_json={"role": "super_admin"},
+                    ip_hash="system-startup",
+                )
+            )
+            promoted_count += 1
+
+    if disabled_count or promoted_count:
+        db.commit()
+    return {"disabled_demo_accounts": disabled_count, "promoted_superadmins": promoted_count}
 
 
 def _utc_verified() -> datetime:
