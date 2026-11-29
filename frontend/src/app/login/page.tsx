@@ -33,7 +33,6 @@ function LoginContent() {
 
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const [authCaps, setAuthCaps] = useState<{ email_otp_enabled: boolean; sms_otp_enabled: boolean } | null>(null);
   const [captchaToken, setCaptchaToken] = useState("");
   const [captchaImage, setCaptchaImage] = useState("");
   const [captchaAnswer, setCaptchaAnswer] = useState("");
@@ -54,14 +53,6 @@ function LoginContent() {
   };
 
   useEffect(() => {
-    apiFetch("/auth/google/config")
-      .then((r) =>
-        setAuthCaps({
-          email_otp_enabled: Boolean(r?.email_otp_enabled),
-          sms_otp_enabled: Boolean(r?.sms_otp_enabled),
-        })
-      )
-      .catch(() => {});
     refreshCaptcha();
   }, []);
 
@@ -136,11 +127,6 @@ function LoginContent() {
         <div className="text-center space-y-1.5">
           <JanAdhikarLogoMark size={44} className="mx-auto drop-shadow-sm" />
           <h1 className="text-2xl font-bold text-secondary">Sign In to JanAdhikar</h1>
-          <p className="text-xs text-muted">
-            {authCaps && !authCaps.email_otp_enabled
-              ? "Sign in with your Email & Password, or Continue with Google."
-              : "Two-factor verification enabled via Email OTP or verified Google Sign-In."}
-          </p>
         </div>
 
         {justRegistered && (
