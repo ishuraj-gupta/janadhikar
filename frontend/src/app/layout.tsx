@@ -35,12 +35,31 @@ export const metadata: Metadata = {
     title: "JANADHIKAR — Your Rights. Your Solutions.",
     description:
       "Discover government schemes, diagnose payment or application delays, and prepare citizen applications across all 28 Indian States and 8 UTs.",
+    images: [
+      {
+        url: "/og-image.png",
+        width: 1200,
+        height: 630,
+        alt: "JANADHIKAR — Your Rights. Your Solutions.",
+      },
+    ],
   },
   twitter: {
     card: "summary_large_image",
     title: "JANADHIKAR — Your Rights. Your Solutions.",
     description:
       "Independent AI-powered citizen problem-solving platform for India.",
+    images: ["/og-image.png"],
+  },
+  icons: {
+    icon: [
+      { url: "/icon.svg", type: "image/svg+xml" },
+      { url: "/favicon-32x32.png", sizes: "32x32", type: "image/png" },
+      { url: "/favicon-48x48.png", sizes: "48x48", type: "image/png" },
+      { url: "/favicon.ico", sizes: "any" },
+    ],
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+    shortcut: ["/favicon.ico"],
   },
   robots: {
     index: true,
@@ -58,6 +77,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     "@type": "Organization",
     name: "JanAdhikar",
     url: SITE_URL,
+    logo: `${SITE_URL}/icon-512.png`,
     description:
       "Independent AI-powered citizen assistance platform helping Indian citizens understand public services, welfare schemes, and official resolution channels.",
   };

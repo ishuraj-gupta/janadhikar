@@ -2,8 +2,9 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, KeyRound, Loader2, Mail, Smartphone } from "lucide-react";
+import { CheckCircle2, Loader2, Mail, Smartphone } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { JanAdhikarLogoMark } from "@/components/JanAdhikarLogo";
 import { CountryPhoneInput } from "@/components/auth/CountryPhoneInput";
 import { OtpVerificationCard } from "@/components/auth/OtpVerificationCard";
 import { PasswordInput, validatePasswordClient } from "@/components/auth/PasswordInput";
@@ -117,8 +118,8 @@ export default function ForgotPasswordPage() {
   return (
     <div className="max-w-md mx-auto px-4 py-12">
       <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-7 shadow-sm space-y-5">
-        <div className="text-center space-y-1">
-          <KeyRound className="w-9 h-9 text-primary mx-auto" />
+        <div className="text-center space-y-1.5">
+          <JanAdhikarLogoMark size={44} className="mx-auto drop-shadow-sm" />
           <h1 className="text-2xl font-bold text-secondary">Account Recovery</h1>
           <p className="text-xs text-muted">
             Reset your password securely using verified Email OTP or Mobile SMS OTP. All active sessions will be revoked.

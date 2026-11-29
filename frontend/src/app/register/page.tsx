@@ -3,8 +3,9 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, Loader2, ShieldCheck } from "lucide-react";
+import { CheckCircle2, Loader2 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
+import { JanAdhikarLogoMark } from "@/components/JanAdhikarLogo";
 import { apiFetch } from "@/lib/api";
 import { CountryPhoneInput } from "@/components/auth/CountryPhoneInput";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
@@ -182,7 +183,7 @@ export default function RegisterPage() {
     <div className="max-w-lg mx-auto px-4 py-10">
       <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm space-y-6">
         <div className="text-center space-y-1.5">
-          <ShieldCheck className="w-9 h-9 text-primary mx-auto" />
+          <JanAdhikarLogoMark size={44} className="mx-auto drop-shadow-sm" />
           <h1 className="text-2xl font-bold text-secondary">Create JanAdhikar Account</h1>
           <p className="text-xs text-muted">
             {instantActivation

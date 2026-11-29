@@ -3,6 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { useApp } from "@/context/AppContext";
+import { JanAdhikarLogoMark } from "@/components/JanAdhikarLogo";
 
 export function Footer() {
   const { t, lang } = useApp();
@@ -12,8 +13,13 @@ export function Footer() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
           <div>
-            <h2 className="text-lg font-bold text-white">{t.brand}</h2>
-            <p className="text-emerald-400 text-xs font-medium mt-1">{t.tagline}</p>
+            <div className="flex items-center gap-3">
+              <JanAdhikarLogoMark size={40} />
+              <div>
+                <h2 className="text-lg font-bold text-white leading-tight">{t.brand}</h2>
+                <p className="text-emerald-400 text-xs font-medium">{t.tagline}</p>
+              </div>
+            </div>
             <p className="text-sm text-slate-300 mt-3 leading-relaxed">
               {lang === "hi"
                 ? "भारतीय नागरिकों को सरकारी योजनाओं, समस्या समाधान और आधिकारिक शिकायत चैनलों तक पहुँचने में सहायता करने वाला स्वतंत्र मंच।"

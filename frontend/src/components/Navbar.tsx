@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Menu, X, Globe, Eye, ShieldAlert, User, LogOut } from "lucide-react";
 import { useApp } from "@/context/AppContext";
+import { JanAdhikarLogoMark } from "@/components/JanAdhikarLogo";
 
 export function Navbar() {
   const { lang, setLang, highContrast, setHighContrast, user, logout, t } = useApp();
@@ -70,30 +71,10 @@ export function Navbar() {
       {/* Main Navigation Bar */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
         <Link href="/" className="flex items-center gap-2.5 group focus:outline-none focus:ring-2 focus:ring-primary rounded-lg p-1">
-          <svg
-            width="36"
-            height="36"
-            viewBox="0 0 36 36"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-            aria-hidden="true"
-            className="shrink-0"
-          >
-            <rect width="36" height="36" rx="9" fill="#166534" />
-            <path
-              d="M18 6L28 10.5V17.5C28 23.6 23.7 28.9 18 30.5C12.3 28.9 8 23.6 8 17.5V10.5L18 6Z"
-              stroke="#FFFFFF"
-              strokeWidth="2"
-              fill="#10243A"
-            />
-            <path
-              d="M13.5 18L16.5 21L22.5 15"
-              stroke="#16A34A"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
+          <JanAdhikarLogoMark
+            size={38}
+            className="transition-transform duration-200 group-hover:scale-105 drop-shadow-sm"
+          />
           <div>
             <span className="block font-bold text-lg tracking-tight text-secondary leading-none">
               {t.brand}

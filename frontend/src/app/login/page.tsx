@@ -3,8 +3,9 @@
 import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Loader2, Mail, ShieldCheck, Smartphone } from "lucide-react";
+import { Loader2, Mail, Smartphone } from "lucide-react";
 import { useApp } from "@/context/AppContext";
+import { JanAdhikarLogoMark } from "@/components/JanAdhikarLogo";
 import { apiFetch } from "@/lib/api";
 import { CountryPhoneInput } from "@/components/auth/CountryPhoneInput";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
@@ -117,8 +118,8 @@ function LoginContent() {
   return (
     <div className="max-w-md mx-auto px-4 py-12">
       <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-7 shadow-sm space-y-5">
-        <div className="text-center space-y-1">
-          <ShieldCheck className="w-9 h-9 text-primary mx-auto" />
+        <div className="text-center space-y-1.5">
+          <JanAdhikarLogoMark size={44} className="mx-auto drop-shadow-sm" />
           <h1 className="text-2xl font-bold text-secondary">Sign In to JanAdhikar</h1>
           <p className="text-xs text-muted">
             {authCaps && !authCaps.email_otp_enabled && !authCaps.sms_otp_enabled
