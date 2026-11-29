@@ -43,6 +43,14 @@ function GoogleCallbackInner() {
     const oauthErr = searchParams.get("error");
     const code = searchParams.get("code");
     const state = searchParams.get("state");
+    try {
+      sessionStorage.removeItem("ja_google_rm");
+      if (typeof window !== "undefined" && window.location.search) {
+        window.history.replaceState({}, "", "/auth/google/callback");
+      }
+    } catch {
+      // ignore history/storage errors
+    }
 
     if (oauthErr) {
       setError(`Google Sign-In was cancelled or denied (${oauthErr}).`);

@@ -60,6 +60,11 @@ def enforce_rate_limit(scope: str, limit_per_minute: int):
                 pass
 
         with _lock:
+            if len(_memory_buckets) > 2000:
+                cutoff = now - 60
+                stale_keys = [k for k, ts in _memory_buckets.items() if not ts or ts[-1] <= cutoff]
+                for sk in stale_keys:
+                    _memory_buckets.pop(sk, None)
             timestamps = [t for t in _memory_buckets[key] if t > now - 60]
             timestamps.append(now)
             _memory_buckets[key] = timestamps
@@ -99,4 +104,9 @@ def cache_set(key: str, value: str, ttl_seconds: int = 120) -> None:
         except Exception:
             pass
     with _lock:
-        _memory_cache[key] = (time.time() + ttl_seconds, value)
+        now = time.time()
+        if len(_memory_cache) > 2000:
+            expired_keys = [k for k, (exp, _) in _memory_cache.items() if exp <= now]
+            for ek in expired_keys:
+                _memory_cache.pop(ek, None)
+        _memory_cache[key] = (now + ttl_seconds, value)

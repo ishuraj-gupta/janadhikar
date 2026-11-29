@@ -1,6 +1,7 @@
 """High-security Authentication endpoints: Registration (Email+SMS OTP), Login (Email/Phone+OTP), Google OAuth2/OIDC, Recovery, Refresh Rotation & Sessions."""
 
 from datetime import datetime, timedelta, timezone
+import hmac
 import secrets
 import uuid
 
@@ -14,6 +15,7 @@ from app.core.google_oauth import GoogleIdentity, GoogleVerifierBackend, get_goo
 from app.core.notifications import (
     NotificationBackend,
     get_notification_service,
+    is_sms_otp_configured,
     mask_email,
     mask_phone,
 )
@@ -791,15 +793,16 @@ def _handle_google_identity(
     remember_me: bool,
     request: Request,
     response: Response,
+    sms_available: bool = True,
 ):
     ip_hash = get_client_ip_hash(request)
 
     # 1. Exact Google subject match
     user = db.query(User).filter(User.google_sub == identity.sub).first()
     if user:
-        if user.account_status in {"locked", "suspended"}:
+        if user.account_status in {"locked", "suspended", "system_disabled"}:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This account is locked or suspended.")
-        if not user.phone_verified or not user.phone_number:
+        if (not user.phone_verified or not user.phone_number) and sms_available:
             flow_token = create_flow_token(
                 "google_phone",
                 str(user.id),
@@ -856,7 +859,8 @@ def _handle_google_identity(
             "masked_email": mask_email(existing_by_email.email),
         }
 
-    # 3. Brand new Google user -> passwordless, email_verified=True, phone_verified=False -> require SMS OTP!
+    # 3. Brand new Google user -> passwordless, email_verified=True.
+    # Require SMS OTP when SMS delivery is configured; otherwise activate directly via Google's verified email.
     user = User(
         email=identity.email,
         email_verified=True,
@@ -866,14 +870,34 @@ def _handle_google_identity(
         password_hash=None,  # Google-only users do not require a separate password
         authentication_provider="google",
         google_sub=identity.sub,
-        account_status="pending_verification",
+        account_status="pending_verification" if sms_available else "active",
         role="citizen",
-        is_active=False,
+        is_active=not sms_available,
     )
     db.add(user)
     db.flush()
     db.add(UserPreference(user_id=user.id, preferred_language="en"))
     db.add(ConsentRecord(user_id=user.id, consent_type="dpdp_account_google", granted=True, ip_hash=ip_hash))
+
+    if not sms_available:
+        record_security_event(
+            db,
+            user_id=user.id,
+            event_type="google_user_created_active",
+            channel="google",
+            outcome="success",
+            details={"phone_verified": False},
+            ip_hash=ip_hash,
+        )
+        return _create_authenticated_session(
+            db,
+            user=user,
+            remember_me=remember_me,
+            auth_method="google_oauth",
+            request=request,
+            response=response,
+        )
+
     record_security_event(
         db,
         user_id=user.id,
@@ -910,6 +934,7 @@ def google_id_token_signin(
     response: Response,
     db: Session = Depends(get_db),
     google: GoogleVerifierBackend = Depends(get_google_oauth_service),
+    notifier: NotificationBackend = Depends(get_notification_service),
 ):
     identity = google.verify_id_token(payload.id_token)
     return _handle_google_identity(
@@ -918,6 +943,7 @@ def google_id_token_signin(
         remember_me=payload.remember_me,
         request=request,
         response=response,
+        sms_available=is_sms_otp_configured(notifier),
     )
 
 
@@ -931,6 +957,7 @@ def google_oauth_callback(
     response: Response,
     db: Session = Depends(get_db),
     google: GoogleVerifierBackend = Depends(get_google_oauth_service),
+    notifier: NotificationBackend = Depends(get_notification_service),
 ):
     state_payload = google.verify_oauth_state(payload.state)
     state_cb = state_payload.get("redirect_uri")
@@ -944,6 +971,7 @@ def google_oauth_callback(
         remember_me=payload.remember_me,
         request=request,
         response=response,
+        sms_available=is_sms_otp_configured(notifier),
     )
 
 
@@ -960,8 +988,13 @@ def google_phone_send(
     flow = decode_flow_token(payload.flow_token, expected_purpose="google_phone")
     user_id = uuid.UUID(flow["sub"])
     user = db.query(User).filter(User.id == user_id).first()
-    if not user:
+    if not user or user.account_status in {"locked", "suspended", "system_disabled"}:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Google onboarding session invalid.")
+    if user.phone_verified and user.phone_number:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A verified mobile number is already linked to this account. Use dashboard security settings to change it.",
+        )
 
     phone_e164 = normalize_phone_e164(payload.country_code, payload.phone_number)
     other = db.query(User).filter(User.phone_number == phone_e164, User.id != user.id).first()
@@ -1009,8 +1042,13 @@ def google_phone_verify(
     flow = decode_flow_token(payload.flow_token, expected_purpose="google_phone")
     user_id = uuid.UUID(flow["sub"])
     user = db.query(User).filter(User.id == user_id).first()
-    if not user:
+    if not user or user.account_status in {"locked", "suspended", "system_disabled"}:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Google onboarding session invalid.")
+    if user.phone_verified and user.phone_number:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Mobile number is already verified on this account.",
+        )
 
     challenge = verify_otp_challenge(
         db,
@@ -1093,6 +1131,7 @@ def google_link_verify(
     request: Request,
     response: Response,
     db: Session = Depends(get_db),
+    notifier: NotificationBackend = Depends(get_notification_service),
 ):
     flow = decode_flow_token(payload.flow_token, expected_purpose="google_link")
     user_id = uuid.UUID(flow["sub"])
@@ -1125,7 +1164,7 @@ def google_link_verify(
     )
     db.commit()
 
-    if not user.phone_verified or not user.phone_number:
+    if (not user.phone_verified or not user.phone_number) and is_sms_otp_configured(notifier):
         phone_flow = create_flow_token(
             "google_phone",
             str(user.id),
@@ -1263,7 +1302,7 @@ def recovery_verify_otp(
     except ValueError:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid verification code.")
 
-    user = db.query(User).filter(User.id == user_id, User.is_active == True).first()  # noqa: E712
+    user = db.query(User).filter(User.id == user_id, User.is_active == True, User.account_status == "active").first()  # noqa: E712
     if not user:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid verification code.")
 
@@ -1369,7 +1408,11 @@ def recovery_reset_password(
 # ==============================================================================
 
 
-@router.post("/refresh", response_model=TokenResponse)
+@router.post(
+    "/refresh",
+    response_model=TokenResponse,
+    dependencies=[Depends(enforce_rate_limit("auth_refresh", settings.rate_limit_auth_per_minute))],
+)
 def refresh_tokens(
     request: Request,
     response: Response,
@@ -1384,7 +1427,7 @@ def refresh_tokens(
     elif cookie_token:
         csrf_cookie = request.cookies.get("ja_csrf_token")
         csrf_header = request.headers.get("x-csrf-token")
-        if not csrf_cookie or not csrf_header or csrf_cookie != csrf_header:
+        if not csrf_cookie or not csrf_header or not hmac.compare_digest(csrf_cookie, csrf_header):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid CSRF security token.")
         raw_refresh = cookie_token
     else:
@@ -1460,7 +1503,10 @@ def refresh_tokens(
     )
 
 
-@router.post("/reauthenticate")
+@router.post(
+    "/reauthenticate",
+    dependencies=[Depends(enforce_rate_limit("auth_reauth", settings.rate_limit_auth_per_minute))],
+)
 def reauthenticate(
     payload: ReauthenticateRequest,
     request: Request,
@@ -1472,9 +1518,33 @@ def reauthenticate(
     if not sess:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Active session required.")
 
+    now = datetime.now(timezone.utc)
+    ip_hash = get_client_ip_hash(request)
+    locked_until = ensure_utc(user.locked_until)
+    if locked_until and locked_until > now:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Account temporarily locked due to repeated failed password attempts.",
+        )
+
     if user.password_hash:
         if not payload.password or not verify_password(payload.password, user.password_hash):
+            user.failed_login_attempts += 1
+            if user.failed_login_attempts >= settings.max_failed_login_attempts:
+                user.locked_until = now + timedelta(minutes=settings.lockout_minutes)
+                sess.revoked_at = now
+            record_security_event(
+                db,
+                user_id=user.id,
+                event_type="reauth_failed",
+                outcome="failure",
+                details={"failed_attempts": user.failed_login_attempts},
+                ip_hash=ip_hash,
+            )
+            db.commit()
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Current password verification failed.")
+        user.failed_login_attempts = 0
+        user.locked_until = None
     elif payload.google_id_token:
         identity = google.verify_id_token(payload.google_id_token)
         if identity.sub != user.google_sub:
@@ -1485,7 +1555,6 @@ def reauthenticate(
             detail="Provide your current password (or Google verification token) to re-authenticate.",
         )
 
-    now = datetime.now(timezone.utc)
     sess.last_auth_at = now
     record_security_event(
         db,
@@ -1493,7 +1562,7 @@ def reauthenticate(
         event_type="reauthenticated",
         outcome="success",
         details={"session_id": str(sess.id)},
-        ip_hash=get_client_ip_hash(request),
+        ip_hash=ip_hash,
     )
     db.commit()
     return {"status": "reauthenticated", "valid_for_minutes": settings.recent_auth_window_minutes}
@@ -1503,19 +1572,52 @@ def reauthenticate(
 def logout(
     request: Request,
     response: Response,
-    user: User | None = Depends(get_current_user_optional),
     db: Session = Depends(get_db),
 ):
     now = datetime.now(timezone.utc)
-    sess = getattr(request.state, "auth_session", None)
+    auth_hdr = request.headers.get("authorization", "")
+    bearer_tok = auth_hdr[7:].strip() if auth_hdr.lower().startswith("bearer ") else None
+    cookie_access = request.cookies.get("ja_access_token")
+    cookie_refresh = request.cookies.get("ja_refresh_token")
+
+    # Enforce CSRF double-submit when logout relies on cookies instead of Bearer header
+    if not bearer_tok and (cookie_access or cookie_refresh):
+        csrf_cookie = request.cookies.get("ja_csrf_token")
+        csrf_header = request.headers.get("x-csrf-token")
+        if not csrf_cookie or not csrf_header or not hmac.compare_digest(csrf_cookie, csrf_header):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Missing or invalid CSRF security token.")
+
+    sess: UserSession | None = None
+    actor_uid: uuid.UUID | None = None
+
+    token_candidates = []
+    if bearer_tok:
+        token_candidates.append((bearer_tok, "access"))
+    if cookie_access:
+        token_candidates.append((cookie_access, "access"))
+    if cookie_refresh:
+        token_candidates.append((cookie_refresh, "refresh"))
+
+    for tok, expected_type in token_candidates:
+        try:
+            payload = decode_token(tok, expected_type=expected_type, verify_exp=False)
+            actor_uid = uuid.UUID(payload["sub"])
+            sid = uuid.UUID(payload["sid"]) if payload.get("sid") else None
+            if sid:
+                sess = db.query(UserSession).filter(UserSession.id == sid, UserSession.user_id == actor_uid).first()
+                if sess:
+                    break
+        except Exception:
+            continue
+
     if sess and sess.revoked_at is None:
         sess.revoked_at = now
 
-    if user:
+    if actor_uid:
         ip_hash = get_client_ip_hash(request)
         record_security_event(
             db,
-            user_id=user.id,
+            user_id=actor_uid,
             event_type="session_revoked",
             outcome="success",
             details={"session_id": str(sess.id) if sess else None},
@@ -1523,10 +1625,10 @@ def logout(
         )
         db.add(
             AuditLog(
-                actor_id=user.id,
+                actor_id=actor_uid,
                 action="user_logout",
                 resource_type="user",
-                resource_id=str(user.id),
+                resource_id=str(actor_uid),
                 details_json={},
                 ip_hash=ip_hash,
             )

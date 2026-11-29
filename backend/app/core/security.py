@@ -60,6 +60,7 @@ COMMON_COMPROMISED_PASSWORDS = {
     "india@123456",
     "janadhikar12",
     "janadhikar@1",
+    "janadhikar@2026!",
     "abc123456789",
     "passw0rd@123",
     "test@1234567",
@@ -326,9 +327,14 @@ def decode_flow_token(token: str, expected_purpose: str | None = None) -> Dict[s
     return payload
 
 
-def decode_token(token: str, expected_type: str = "access") -> Dict[str, Any]:
+def decode_token(token: str, expected_type: str = "access", *, verify_exp: bool = True) -> Dict[str, Any]:
     try:
-        payload = jwt.decode(token, settings.secret_key, algorithms=[settings.jwt_algorithm])
+        payload = jwt.decode(
+            token,
+            settings.secret_key,
+            algorithms=[settings.jwt_algorithm],
+            options={"verify_exp": verify_exp},
+        )
         if payload.get("type") != expected_type:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token type")
         return payload
@@ -518,6 +524,18 @@ def require_recent_auth(request: Request, user=Depends(get_current_user)):
 
 def require_roles(*allowed_roles: str):
     def _checker(user=Depends(get_current_user)):
+        if user.role not in allowed_roles and user.role != "super_admin":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Insufficient permissions. Required one of: {', '.join(allowed_roles)}",
+            )
+        return user
+
+    return _checker
+
+
+def require_roles_with_recent_auth(*allowed_roles: str):
+    def _checker(user=Depends(require_recent_auth)):
         if user.role not in allowed_roles and user.role != "super_admin":
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,

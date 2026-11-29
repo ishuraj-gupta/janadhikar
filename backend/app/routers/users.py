@@ -1,6 +1,6 @@
 """User profile, preferences, security controls (change password, verified email/phone change, sessions, DPDP export & deletion)."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -23,6 +23,7 @@ from app.core.security import (
     ensure_utc,
     get_client_ip_hash,
     get_current_user,
+    hash_identifier,
     hash_password,
     normalize_phone_e164,
     require_recent_auth,
@@ -33,8 +34,10 @@ from app.models.models import (
     AuditLog,
     Case,
     ConsentRecord,
+    ContentReport,
     Conversation,
     GeneratedDocument,
+    OTPChallenge,
     SecurityEvent,
     State,
     User,
@@ -201,7 +204,10 @@ def revoke_session(
     return {"status": "revoked", "session_id": str(session_id)}
 
 
-@router.post("/me/change-password")
+@router.post(
+    "/me/change-password",
+    dependencies=[Depends(enforce_rate_limit("auth_change_pw", settings.rate_limit_auth_per_minute))],
+)
 def change_password(
     payload: ChangePasswordRequest,
     request: Request,
@@ -209,8 +215,29 @@ def change_password(
     db: Session = Depends(get_db),
     notifier: NotificationBackend = Depends(get_notification_service),
 ):
+    now = datetime.now(timezone.utc)
+    ip_hash = get_client_ip_hash(request)
+    locked_until = ensure_utc(user.locked_until)
+    if locked_until and locked_until > now:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Account temporarily locked due to repeated failed password attempts.",
+        )
+
     if user.password_hash:
         if not payload.current_password or not verify_password(payload.current_password, user.password_hash):
+            user.failed_login_attempts += 1
+            if user.failed_login_attempts >= settings.max_failed_login_attempts:
+                user.locked_until = now + timedelta(minutes=settings.lockout_minutes)
+            record_security_event(
+                db,
+                user_id=user.id,
+                event_type="password_change_failed",
+                outcome="failure",
+                details={"failed_attempts": user.failed_login_attempts},
+                ip_hash=ip_hash,
+            )
+            db.commit()
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Current password is incorrect.")
 
     validate_password_strength(
@@ -221,10 +248,11 @@ def change_password(
         phone_e164=user.phone_number,
     )
 
-    now = datetime.now(timezone.utc)
     current_sess = getattr(request.state, "auth_session", None)
     user.password_hash = hash_password(payload.new_password)
     user.password_changed_at = now
+    user.failed_login_attempts = 0
+    user.locked_until = None
     if user.google_sub:
         user.authentication_provider = "hybrid"
 
@@ -515,6 +543,15 @@ def export_my_data(user: User = Depends(get_current_user), db: Session = Depends
 def delete_my_account(request: Request, response: Response, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """DPDP Act 2023 Right to Erasure."""
     uid = str(user.id)
+    target_hashes = [hash_identifier(f"email:{user.email.lower()}")]
+    if user.phone_number:
+        target_hashes.append(hash_identifier(f"sms:{user.phone_number.lower()}"))
+
+    # Remove orphaned OTP target PII and reporter email links before erasing user
+    db.query(OTPChallenge).filter(OTPChallenge.target_hash.in_(target_hashes)).delete(synchronize_session=False)
+    db.query(ContentReport).filter(ContentReport.reporter_email == user.email).update(
+        {ContentReport.reporter_email: None}, synchronize_session=False
+    )
     db.add(
         AuditLog(
             actor_id=None,

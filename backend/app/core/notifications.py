@@ -331,3 +331,19 @@ class ProductionNotificationService:
 
 def get_notification_service() -> NotificationBackend:
     return ProductionNotificationService()
+
+
+def is_sms_otp_configured(notifier: NotificationBackend) -> bool:
+    """Return True when real SMS OTP delivery (or a test notifier) is available."""
+    if isinstance(notifier, ProductionNotificationService):
+        provider = (notifier.settings.sms_provider or "disabled").lower().strip()
+        if provider == "msg91":
+            return bool(notifier.settings.msg91_auth_key and notifier.settings.msg91_template_id)
+        if provider == "twilio":
+            return bool(
+                notifier.settings.twilio_account_sid
+                and notifier.settings.twilio_auth_token
+                and notifier.settings.twilio_from_number
+            )
+        return False
+    return True

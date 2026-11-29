@@ -49,6 +49,15 @@ services:
       - path: /*
         name: Content-Security-Policy
         value: "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https://janadhikar-api.onrender.com https://accounts.google.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+      - path: /admin*
+        name: Cache-Control
+        value: no-store, no-cache, must-revalidate
+      - path: /dashboard*
+        name: Cache-Control
+        value: no-store, no-cache, must-revalidate
+      - path: /auth/*
+        name: Cache-Control
+        value: no-store, no-cache, must-revalidate
     routes:
       - type: rewrite
         source: /api/v1/*

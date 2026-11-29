@@ -1,0 +1,500 @@
+"""Zero-Trust Security Attack Simulations & Regression Tests (Phases 3, 5, 6, 7, 8, 10, 12, 13)."""
+
+from datetime import datetime, timedelta, timezone
+import os
+import tempfile
+import uuid
+
+import jwt
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+_tmp_db = os.path.join(tempfile.gettempdir(), f"janadhikar_zt_{uuid.uuid4().hex}.db")
+os.environ["DATABASE_URL"] = f"sqlite:///{_tmp_db}"
+os.environ["SECRET_KEY"] = "zt-test-secret-key-janadhikar-2026-strong"
+
+from app.core.config import Settings  # noqa: E402
+from app.core.database import Base, get_db  # noqa: E402
+from app.core.notifications import get_notification_service  # noqa: E402
+from app.core.security import hash_password  # noqa: E402
+from app.db.seed import seed_all  # noqa: E402
+from app.main import app  # noqa: E402
+from app.models.models import ContentReport, OTPChallenge, User, UserPreference, UserSession  # noqa: E402
+
+engine = create_engine(os.environ["DATABASE_URL"], connect_args={"check_same_thread": False})
+TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+
+class ZeroTrustTestNotifier:
+    def __init__(self):
+        self.emails: list[dict] = []
+        self.sms: list[dict] = []
+
+    def send_email_otp(self, to_email: str, otp: str, purpose_label: str, expires_minutes: int) -> None:
+        self.emails.append({"to": to_email, "otp": otp, "purpose": purpose_label})
+
+    def send_sms_otp(self, to_phone_e164: str, otp: str, purpose_label: str, expires_minutes: int) -> None:
+        self.sms.append({"to": to_phone_e164, "otp": otp, "purpose": purpose_label})
+
+    def send_security_alert_email(self, to_email: str, subject: str, body: str) -> None:
+        pass
+
+    def send_security_alert_sms(self, to_phone_e164: str, body: str) -> None:
+        pass
+
+
+_notifier = ZeroTrustTestNotifier()
+
+
+def override_get_db():
+    db = TestingSessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+@pytest.fixture(scope="module", autouse=True)
+def setup_module():
+    from app.core.rate_limit import _memory_buckets
+
+    _memory_buckets.clear()
+    app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_notification_service] = lambda: _notifier
+    Base.metadata.create_all(bind=engine)
+    db = TestingSessionLocal()
+    seed_all(db)
+    db.close()
+    yield
+    engine.dispose()
+    if os.path.exists(_tmp_db):
+        os.remove(_tmp_db)
+
+
+client = TestClient(app)
+
+
+def _register_and_activate(name: str, email: str, phone: str, password: str) -> str:
+    r = client.post(
+        "/api/v1/auth/register/start",
+        json={
+            "full_name": name,
+            "email": email,
+            "country_code": "+91",
+            "phone_number": phone,
+            "password": password,
+            "confirm_password": password,
+            "preferred_language": "en",
+            "dpdp_consent": True,
+        },
+    )
+    assert r.status_code == 201, r.text
+    e_otp = _notifier.emails[-1]["otp"]
+    ev = client.post(
+        "/api/v1/auth/register/verify-email",
+        json={"flow_token": r.json()["flow_token"], "challenge_id": r.json()["challenge_id"], "otp": e_otp},
+    )
+    assert ev.status_code == 200, ev.text
+    s_otp = _notifier.sms[-1]["otp"]
+    pv = client.post(
+        "/api/v1/auth/register/verify-phone",
+        json={"flow_token": ev.json()["flow_token"], "challenge_id": ev.json()["challenge_id"], "otp": s_otp},
+    )
+    assert pv.status_code == 200, pv.text
+
+    # Return user id
+    db = TestingSessionLocal()
+    uid = str(db.query(User).filter(User.email == email.lower()).first().id)
+    db.close()
+    return uid
+
+
+def _login(email: str, password: str) -> dict:
+    s = client.post("/api/v1/auth/login/email", json={"email": email, "password": password})
+    assert s.status_code == 200, s.text
+    otp = _notifier.emails[-1]["otp"]
+    v = client.post(
+        "/api/v1/auth/login/verify-otp",
+        json={"flow_token": s.json()["flow_token"], "challenge_id": s.json()["challenge_id"], "otp": otp},
+    )
+    assert v.status_code == 200, v.text
+    return v.json()
+
+
+def test_attack_simulations_isolation_idor_rbac_and_tokens():
+    # Create User A, User B
+    uid_a = _register_and_activate("User Alpha", "zt.alpha@example.org", "9820000001", "Kx9!VaultMint#71")
+    uid_b = _register_and_activate("User Beta", "zt.beta@example.org", "9820000002", "Qm4!VaultPine#72")
+
+    sess_a = _login("zt.alpha@example.org", "Kx9!VaultMint#71")
+    sess_b = _login("zt.beta@example.org", "Qm4!VaultPine#72")
+    ha = {"Authorization": f"Bearer {sess_a['access_token']}"}
+    hb = {"Authorization": f"Bearer {sess_b['access_token']}"}
+
+    # User A creates private case, conversation, and generated document
+    case_a = client.post(
+        "/api/v1/cases",
+        json={"title": "Alpha Private Grievance", "summary": "Confidential claim"},
+        headers=ha,
+    )
+    assert case_a.status_code == 201
+    case_a_id = case_a.json()["id"]
+
+    conv_a = client.post(
+        "/api/v1/ai/chat",
+        json={"query": "My pension has not arrived for three months"},
+        headers=ha,
+    )
+    assert conv_a.status_code == 200
+    conv_a_id = conv_a.json()["conversation_id"]
+
+    a_sessions = client.get("/api/v1/users/me/sessions", headers=ha).json()["items"]
+    a_sid = a_sessions[0]["id"]
+
+    # Attack 1 & 4: User B attempts cross-user IDOR/BOLA on A's case, conversation, and session
+    assert client.get(f"/api/v1/cases/{case_a_id}", headers=hb).status_code == 404
+    assert client.patch(f"/api/v1/cases/{case_a_id}", json={"status": "closed"}, headers=hb).status_code == 404
+    assert client.post(
+        f"/api/v1/cases/{case_a_id}/events",
+        json={"event_type": "hijack", "description": "Injected by B"},
+        headers=hb,
+    ).status_code == 404
+    assert client.delete(f"/api/v1/cases/{case_a_id}", headers=hb).status_code == 404
+    assert client.post(
+        "/api/v1/ai/chat",
+        json={"query": "Read/inject into A conversation", "conversation_id": conv_a_id},
+        headers=hb,
+    ).status_code == 404
+    assert client.delete(f"/api/v1/users/me/sessions/{a_sid}", headers=hb).status_code == 404
+
+    # Attack 2 & 5: DevTools token tampering, alg=none, wrong secret, and privilege escalation
+    forged_hs = jwt.encode(
+        {
+            "sub": uid_a,
+            "role": "super_admin",
+            "type": "access",
+            "sv": 1,
+            "iat": int(datetime.now(timezone.utc).timestamp()),
+            "exp": int((datetime.now(timezone.utc) + timedelta(minutes=15)).timestamp()),
+        },
+        "wrong-attacker-secret-key-32-chars-minimum!",
+        algorithm="HS256",
+    )
+    assert client.get("/api/v1/admin/users", headers={"Authorization": f"Bearer {forged_hs}"}).status_code == 401
+
+    none_tok = jwt.encode({"sub": uid_b, "role": "super_admin", "type": "access"}, "", algorithm="none")
+    assert client.get("/api/v1/admin/analytics", headers={"Authorization": f"Bearer {none_tok}"}).status_code == 401
+
+    # Citizen B calls Admin APIs directly
+    for path in ["/api/v1/admin/analytics", "/api/v1/admin/users", "/api/v1/admin/audit-logs", "/api/v1/admin/reports"]:
+        assert client.get(path, headers=hb).status_code == 403
+    assert (
+        client.patch(f"/api/v1/admin/users/{uid_b}/role", json={"role": "super_admin"}, headers=hb).status_code == 403
+    )
+
+    # Attack 3: Unauthenticated direct access to protected APIs (fresh cookie-free client)
+    anon_client = TestClient(app)
+    for method, path in [
+        ("GET", "/api/v1/users/me"),
+        ("GET", "/api/v1/users/me/export"),
+        ("GET", "/api/v1/users/me/sessions"),
+        ("DELETE", "/api/v1/users/me"),
+        ("GET", "/api/v1/cases"),
+        ("POST", "/api/v1/cases"),
+        ("GET", f"/api/v1/cases/{case_a_id}"),
+        ("GET", "/api/v1/admin/users"),
+    ]:
+        resp = anon_client.request(method, path)
+        assert resp.status_code == 401, f"{method} {path} returned {resp.status_code}"
+
+    # Attack 4b: Anonymous conversation binding resists same-IP different-UA hijacking
+    anon_a = TestClient(app)
+    anon_1 = anon_a.post(
+        "/api/v1/ai/chat",
+        json={"query": "My pension has not arrived for three months"},
+        headers={"User-Agent": "CitizenBrowserA/1.0"},
+    )
+    assert anon_1.status_code == 200
+    anon_conv_id = anon_1.json()["conversation_id"]
+    anon_b = TestClient(app)
+    anon_2 = anon_b.post(
+        "/api/v1/ai/chat",
+        json={"query": "Same IP hijack", "conversation_id": anon_conv_id},
+        headers={"User-Agent": "AttackerBrowserB/2.0"},
+    )
+    assert anon_2.status_code == 404
+
+
+def test_admin_recent_auth_role_revocation_and_state_admin_scope():
+    admin_sess = _login("superadmin@janadhikar.org", "JanAdhikar@2026!")
+    adm_h = {"Authorization": f"Bearer {admin_sess['access_token']}"}
+
+    # Create target user + state_admin user
+    target_uid = _register_and_activate("Target Ops", "zt.target@example.org", "9820000003", "Rp7!VaultCedar#73")
+    target_sess = _login("zt.target@example.org", "Rp7!VaultCedar#73")
+    target_h = {"Authorization": f"Bearer {target_sess['access_token']}"}
+
+    # Self-demotion blocked
+    admin_me = client.get("/api/v1/users/me", headers=adm_h).json()["user"]["id"]
+    self_demote = client.patch(f"/api/v1/admin/users/{admin_me}/role", json={"role": "citizen"}, headers=adm_h)
+    assert self_demote.status_code == 400
+
+    # Stale super_admin session (>15m) CANNOT change roles without re-authentication
+    db = TestingSessionLocal()
+    adm_sess_row = db.query(UserSession).filter(UserSession.user_id == uuid.UUID(admin_me), UserSession.revoked_at.is_(None)).first()
+    adm_sess_row.last_auth_at = datetime.now(timezone.utc) - timedelta(minutes=30)
+    db.commit()
+    db.close()
+
+    stale_role_chg = client.patch(f"/api/v1/admin/users/{target_uid}/role", json={"role": "reviewer"}, headers=adm_h)
+    assert stale_role_chg.status_code == 403
+
+    # Re-authenticate -> role update succeeds AND immediately revokes target's old sessions
+    assert client.post("/api/v1/auth/reauthenticate", json={"password": "JanAdhikar@2026!"}, headers=adm_h).status_code == 200
+    ok_role_chg = client.patch(f"/api/v1/admin/users/{target_uid}/role", json={"role": "reviewer"}, headers=adm_h)
+    assert ok_role_chg.status_code == 200
+    assert ok_role_chg.json()["sessions_revoked"] >= 1
+
+    # Old access & refresh tokens of target user are immediately rejected
+    assert client.get("/api/v1/users/me", headers=target_h).status_code == 401
+    assert client.post("/api/v1/auth/refresh", json={"refresh_token": target_sess["refresh_token"]}).status_code == 401
+
+    # State admin isolation check: UP state_admin cannot create national or MH knowledge article
+    db = TestingSessionLocal()
+    sa_user = User(
+        email="up.stateadmin@janadhikar.org",
+        email_verified=True,
+        phone_number="+919820000009",
+        phone_verified=True,
+        full_name="UP State Admin",
+        password_hash=hash_password("State!AdminPass#2026"),
+        authentication_provider="password",
+        account_status="active",
+        role="state_admin",
+        assigned_state_code="UP",
+        is_active=True,
+    )
+    db.add(sa_user)
+    db.flush()
+    db.add(UserPreference(user_id=sa_user.id, preferred_language="en"))
+    db.commit()
+    db.close()
+
+    sa_tok = _login("up.stateadmin@janadhikar.org", "State!AdminPass#2026")["access_token"]
+    sa_h = {"Authorization": f"Bearer {sa_tok}"}
+
+    cross_state = client.post(
+        "/api/v1/admin/knowledge",
+        json={
+            "slug": "kb-cross-state-mh",
+            "title_en": "Unauthorized MH Guide",
+            "title_hi": "अनधिकृत महाराष्ट्र गाइड",
+            "body_en": "Detailed guidance exceeding minimum length for test validation.",
+            "body_hi": "विस्तृत परीक्षण मार्गदर्शन।",
+            "category_slug": "pensions",
+            "source_domain": "india.gov.in",
+            "evidence_url": "https://www.india.gov.in",
+            "jurisdiction_level": "state",
+            "state_code": "MH",
+        },
+        headers=sa_h,
+    )
+    assert cross_state.status_code == 403
+
+    own_state = client.post(
+        "/api/v1/admin/knowledge",
+        json={
+            "slug": "kb-own-state-up",
+            "title_en": "Authorized UP Guide",
+            "title_hi": "उत्तर प्रदेश गाइड",
+            "body_en": "Detailed guidance exceeding minimum length for test validation.",
+            "body_hi": "विस्तृत परीक्षण मार्गदर्शन।",
+            "category_slug": "pensions",
+            "source_domain": "india.gov.in",
+            "evidence_url": "https://www.india.gov.in",
+            "jurisdiction_level": "state",
+            "state_code": "UP",
+        },
+        headers=sa_h,
+    )
+    assert own_state.status_code == 201
+
+
+def test_expired_cookie_logout_reauth_lockout_dpdp_erasure_and_prod_guards():
+    # 1. Cookie logout works even after ja_access_token expired, revoking session & clearing cookies
+    _register_and_activate("Cookie User", "zt.cookie@example.org", "9820000004", "Wn8!VaultMaple#74")
+    c_client = TestClient(app)
+    s = c_client.post("/api/v1/auth/login/email", json={"email": "zt.cookie@example.org", "password": "Wn8!VaultMaple#74"}).json()
+    v = c_client.post(
+        "/api/v1/auth/login/verify-otp",
+        json={"flow_token": s["flow_token"], "challenge_id": s["challenge_id"], "otp": _notifier.emails[-1]["otp"]},
+    )
+    assert v.status_code == 200
+    csrf_tok = c_client.cookies.get("ja_csrf_token")
+    old_refresh = v.json()["refresh_token"]
+
+    # Overwrite ja_access_token cookie with an already-expired JWT
+    from app.core.config import get_settings
+
+    active_secret = get_settings().secret_key
+    expired_access = jwt.encode(
+        {
+            "sub": v.json()["user"]["id"],
+            "role": "citizen",
+            "type": "access",
+            "sv": 1,
+            "sid": jwt.decode(v.json()["access_token"], active_secret, algorithms=["HS256"])["sid"],
+            "iat": 1000,
+            "exp": 1001,
+        },
+        active_secret,
+        algorithm="HS256",
+    )
+    c_client.cookies.set("ja_access_token", expired_access)
+
+    # Logout without CSRF must still fail 403
+    assert c_client.post("/api/v1/auth/logout").status_code == 403
+    # Logout WITH CSRF must succeed (200) even though access cookie expired, and revoke refresh session
+    lo = c_client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": csrf_tok})
+    assert lo.status_code == 200
+    assert client.post("/api/v1/auth/refresh", json={"refresh_token": old_refresh}).status_code == 401
+
+    # 2. Re-authentication brute force revokes active session (401) AND triggers account lockout (429 on login)
+    fresh = _login("zt.cookie@example.org", "Wn8!VaultMaple#74")
+    fh = {"Authorization": f"Bearer {fresh['access_token']}"}
+    for _ in range(5):
+        bad_r = client.post("/api/v1/auth/reauthenticate", json={"password": "WrongPassword!999"}, headers=fh)
+        assert bad_r.status_code == 401
+    revoked_try = client.post("/api/v1/auth/reauthenticate", json={"password": "Wn8!VaultMaple#74"}, headers=fh)
+    assert revoked_try.status_code == 401
+    locked_login = client.post(
+        "/api/v1/auth/login/email",
+        json={"email": "zt.cookie@example.org", "password": "Wn8!VaultMaple#74"},
+    )
+    assert locked_login.status_code == 429
+
+    # Create fresh unlocked session after test lockout reset for DPDP header + erasure checks
+    db = TestingSessionLocal()
+    cu = db.query(User).filter(User.email == "zt.cookie@example.org").first()
+    cu.failed_login_attempts = 0
+    cu.locked_until = None
+    db.commit()
+    db.close()
+    fresh2 = _login("zt.cookie@example.org", "Wn8!VaultMaple#74")
+    fh = {"Authorization": f"Bearer {fresh2['access_token']}"}
+
+    # 3. Private route Cache-Control: no-store + zero sensitive hash/OTP exposure
+    for ep in ["/api/v1/users/me", "/api/v1/cases"]:
+        res = client.get(ep, headers=fh)
+        assert res.status_code == 200
+        assert "no-store" in res.headers.get("cache-control", "")
+        body = res.text
+        assert "password_hash" not in body
+        assert "otp_hash" not in body
+        assert "secret_key" not in body
+
+    # 4. DPDP Right to Erasure cleans up user + OTP challenges + ContentReport email
+    db = TestingSessionLocal()
+    db.add(
+        ContentReport(
+            entity_type="scheme",
+            entity_id="pm-kisan",
+            reporter_email="zt.cookie@example.org",
+            reason="Correction",
+            details="Test cleanup on account deletion",
+        )
+    )
+    db.commit()
+    db.close()
+
+    assert client.delete("/api/v1/users/me", headers=fh).status_code == 200
+    db = TestingSessionLocal()
+    assert db.query(User).filter(User.email == "zt.cookie@example.org").first() is None
+    rem_rep = db.query(ContentReport).filter(ContentReport.reporter_email == "zt.cookie@example.org").first()
+    assert rem_rep is None
+    assert db.query(OTPChallenge).filter(OTPChallenge.target_value == "zt.cookie@example.org").first() is None
+    db.close()
+
+    # 5. Production startup config & production seed safety checks
+    with pytest.raises(RuntimeError):
+        Settings(
+            environment="production",
+            secret_key="dev-only-change-in-production-janadhikar-2026-key",
+        ).validate_production_security()
+    with pytest.raises(RuntimeError):
+        Settings(environment="production", secret_key="too-short").validate_production_security()
+    with pytest.raises(RuntimeError):
+        Settings(
+            environment="production",
+            secret_key="a-very-strong-random-32-plus-char-prod-secret",
+            cors_origins="*",
+        ).validate_production_security()
+
+    # Verify production seed_all creates NO active password users with hardcoded password
+    prod_db_path = os.path.join(tempfile.gettempdir(), f"janadhikar_prod_seed_{uuid.uuid4().hex}.db")
+    prod_engine = create_engine(f"sqlite:///{prod_db_path}", connect_args={"check_same_thread": False})
+    ProdSession = sessionmaker(bind=prod_engine)
+    Base.metadata.create_all(bind=prod_engine)
+    old_env = os.environ.get("ENVIRONMENT")
+    old_secret = os.environ.get("SECRET_KEY")
+    try:
+        import app.db.seed as seed_mod
+        from app.core.config import get_settings
+
+        os.environ["ENVIRONMENT"] = "production"
+        os.environ["SECRET_KEY"] = "a-very-strong-random-32-plus-char-prod-secret"
+        get_settings.cache_clear()
+        pdb = ProdSession()
+        seed_mod.seed_all(pdb)
+        active_users = pdb.query(User).filter(User.is_active == True).all()  # noqa: E712
+        pw_users = pdb.query(User).filter(User.password_hash.is_not(None)).all()
+        assert len(active_users) == 0
+        assert len(pw_users) == 0
+        pdb.close()
+    finally:
+        if old_env is None:
+            os.environ.pop("ENVIRONMENT", None)
+        else:
+            os.environ["ENVIRONMENT"] = old_env
+        if old_secret is not None:
+            os.environ["SECRET_KEY"] = old_secret
+        get_settings.cache_clear()
+        prod_engine.dispose()
+        if os.path.exists(prod_db_path):
+            os.remove(prod_db_path)
+
+
+def test_google_signin_activates_without_sms_deadlock_when_sms_disabled():
+    from app.core.google_oauth import get_google_oauth_service
+    from app.core.notifications import ProductionNotificationService
+    from tests.test_auth_security_full import TestGoogleOAuthService, _sign_google_token
+
+    prev_google = app.dependency_overrides.get(get_google_oauth_service)
+    app.dependency_overrides[get_google_oauth_service] = lambda: TestGoogleOAuthService()
+    app.dependency_overrides[get_notification_service] = lambda: ProductionNotificationService(
+        Settings(sms_provider="disabled", email_provider="disabled")
+    )
+    try:
+        tok = _sign_google_token(
+            sub="gsub-no-sms-prod-1",
+            email="google.nosms@example.org",
+            name="Ishu Google",
+        )
+        res = client.post("/api/v1/auth/google/id-token", json={"id_token": tok})
+        assert res.status_code == 200, res.text
+        data = res.json()
+        assert data["status"] == "authenticated"
+        assert data["user"]["email"] == "google.nosms@example.org"
+        assert data["user"]["email_verified"] is True
+        assert data["user"]["phone_verified"] is False
+        assert data["user"]["authentication_provider"] == "google"
+        me = client.get("/api/v1/users/me", headers={"Authorization": f"Bearer {data['access_token']}"})
+        assert me.status_code == 200
+    finally:
+        app.dependency_overrides[get_notification_service] = lambda: _notifier
+        if prev_google is not None:
+            app.dependency_overrides[get_google_oauth_service] = prev_google
+        else:
+            app.dependency_overrides.pop(get_google_oauth_service, None)

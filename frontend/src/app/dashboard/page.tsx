@@ -311,9 +311,13 @@ export default function UserDashboardPage() {
             {u.phone_number && (
               <span>· {u.phone_number}</span>
             )}
-            {u.phone_verified && (
+            {u.phone_verified ? (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">
                 <CheckCircle2 className="w-3 h-3" /> Mobile Verified
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 font-semibold">
+                Mobile Not Added
               </span>
             )}
             <span>· Role: {u.role}</span>

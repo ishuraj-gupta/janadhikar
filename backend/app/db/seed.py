@@ -1,9 +1,11 @@
 """Idempotent, verified baseline data seeder for JanAdhikar."""
 
 from datetime import datetime, timedelta, timezone
+import os
 from sqlalchemy.orm import Session
 
 from app.ai.providers import get_embedding_provider
+from app.core.config import get_settings
 from app.core.security import hash_password
 from app.db.seed_states import STATES_AND_UTS
 from app.models.models import (
@@ -72,28 +74,55 @@ def seed_all(db: Session) -> None:
             )
 
     # 2. Seed RBAC Users (separated roles so author != approver can be verified)
+    # Security invariant: NEVER seed hardcoded active credentials in production!
+    is_prod = get_settings().environment.lower() == "production"
+    bootstrap_admin_pw = os.getenv("BOOTSTRAP_SUPERADMIN_PASSWORD", "").strip()
+    bootstrap_admin_email = os.getenv("BOOTSTRAP_SUPERADMIN_EMAIL", "superadmin@janadhikar.org").strip().lower()
+
     seed_users = [
         ("superadmin@janadhikar.org", "Aarav Sharma (Super Admin)", "super_admin", None, "+919000000001"),
         ("editor@janadhikar.org", "Priya Nair (Content Editor)", "content_editor", None, "+919000000002"),
         ("reviewer@janadhikar.org", "Rajesh Verma (Reviewer)", "reviewer", None, "+919000000003"),
         ("approver@janadhikar.org", "Meera Iyer (Approver)", "approver", None, "+919000000004"),
-        ("citizen@janadhikar.org", "Ramesh Kumar (Citizen Demo)", "citizen", "UP", "+919000000005"),
     ]
+    if not is_prod:
+        seed_users.append(("citizen@janadhikar.org", "Ramesh Kumar (Citizen Demo)", "citizen", "UP", "+919000000005"))
+
     user_map: dict[str, User] = {}
     for email, name, role, st_code, phone in seed_users:
+        if is_prod:
+            if role == "super_admin" and len(bootstrap_admin_pw) >= 12:
+                email_val = bootstrap_admin_email
+                pw_hash = hash_password(bootstrap_admin_pw)
+                acct_status = "active"
+                active_flag = True
+                verified_flag = True
+            else:
+                email_val = email
+                pw_hash = None
+                acct_status = "system_disabled"
+                active_flag = False
+                verified_flag = False
+        else:
+            email_val = email
+            pw_hash = hash_password("JanAdhikar@2026!")
+            acct_status = "active"
+            active_flag = True
+            verified_flag = True
+
         u = User(
-            email=email,
-            email_verified=True,
-            phone_number=phone,
-            phone_verified=True,
+            email=email_val,
+            email_verified=verified_flag,
+            phone_number=phone if verified_flag else None,
+            phone_verified=verified_flag,
             full_name=name,
-            password_hash=hash_password("JanAdhikar@2026!"),
-            authentication_provider="password",
-            account_status="active",
+            password_hash=pw_hash,
+            authentication_provider="password" if pw_hash else "disabled",
+            account_status=acct_status,
             role=role,
             assigned_state_code=st_code,
-            is_active=True,
-            password_changed_at=now,
+            is_active=active_flag,
+            password_changed_at=now if pw_hash else None,
         )
         db.add(u)
         db.flush()

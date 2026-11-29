@@ -102,6 +102,19 @@ class Settings(BaseSettings):
     def is_postgres(self) -> bool:
         return self.database_url.startswith("postgresql")
 
+    def validate_production_security(self) -> None:
+        """Fail closed if production is booted with insecure defaults or wildcard CORS."""
+        if self.environment.lower() != "production":
+            return
+        if not self.secret_key or self.secret_key == "dev-only-change-in-production-janadhikar-2026-key" or len(self.secret_key) < 16:
+            raise RuntimeError(
+                "CRITICAL SECURITY ERROR: Production environment requires a strong SECRET_KEY (at least 16 characters)."
+            )
+        if "*" in self.cors_origin_list:
+            raise RuntimeError(
+                "CRITICAL SECURITY ERROR: Wildcard CORS origin '*' is forbidden with credentialed authentication."
+            )
+
 
 @lru_cache
 def get_settings() -> Settings:

@@ -1,8 +1,10 @@
 """JanAdhikar FastAPI Application Entrypoint."""
 
 from contextlib import asynccontextmanager
+import logging
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.core.config import get_settings
 from app.core.database import Base, SessionLocal, engine
@@ -10,10 +12,12 @@ from app.db.seed import seed_all
 from app.routers import admin, ai, auth, cases, public, schemes, users
 
 settings = get_settings()
+logger = logging.getLogger("janadhikar.app")
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    settings.validate_production_security()
     # Ensure tables and baseline verified seed exist on boot if DB is empty
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
@@ -45,6 +49,16 @@ app.add_middleware(
 )
 
 
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    # Log exception class + path only; never return stack traces, internal file paths, or secrets
+    logger.error("Unhandled %s on %s %s", type(exc).__name__, request.method, request.url.path)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "An internal server error occurred. Please try again later."},
+    )
+
+
 @app.middleware("http")
 async def security_headers_middleware(request: Request, call_next):
     response = await call_next(request)
@@ -52,15 +66,24 @@ async def security_headers_middleware(request: Request, call_next):
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    response.headers["X-Permitted-Cross-Domain-Policies"] = "none"
     response.headers["Content-Security-Policy"] = (
-        "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'"
+        "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
     )
     if settings.environment.lower() == "production":
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     path = request.url.path
-    if path.startswith(f"{settings.api_v1_prefix}/auth") or path.startswith(f"{settings.api_v1_prefix}/users"):
+    private_prefixes = (
+        f"{settings.api_v1_prefix}/auth",
+        f"{settings.api_v1_prefix}/users",
+        f"{settings.api_v1_prefix}/cases",
+        f"{settings.api_v1_prefix}/admin",
+        f"{settings.api_v1_prefix}/ai",
+    )
+    if path.startswith(private_prefixes):
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
         response.headers["Pragma"] = "no-cache"
+        response.headers["Vary"] = "Cookie, Authorization"
     return response
 
 

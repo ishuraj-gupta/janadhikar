@@ -8,7 +8,14 @@ from sqlalchemy.orm import Session
 
 from app.ai.providers import get_embedding_provider
 from app.core.database import get_db
-from app.core.security import ADMIN_ROLES, ALL_ROLES, get_client_ip_hash, require_roles
+from app.core.rate_limit import enforce_rate_limit
+from app.core.security import (
+    ADMIN_ROLES,
+    ALL_ROLES,
+    get_client_ip_hash,
+    require_roles,
+    require_roles_with_recent_auth,
+)
 from app.models.models import (
     AuditLog,
     Case,
@@ -21,6 +28,7 @@ from app.models.models import (
     Scheme,
     State,
     User,
+    UserSession,
     VerificationRecord,
 )
 from app.schemas.schemas import (
@@ -47,6 +55,20 @@ def _log_audit(db: Session, actor: User, action: str, rtype: str, rid: str, deta
     )
 
 
+def _get_article_or_404_scoped(db: Session, article_id: uuid.UUID, actor: User) -> KnowledgeArticle:
+    art = db.query(KnowledgeArticle).filter(KnowledgeArticle.id == article_id).first()
+    if not art:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Knowledge article not found.")
+    if actor.role == "state_admin" and actor.assigned_state_code:
+        assigned_st = db.query(State).filter(State.code == actor.assigned_state_code.upper()).first()
+        if not assigned_st or art.state_id != assigned_st.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="State administrators may only access articles belonging to their assigned state.",
+            )
+    return art
+
+
 @router.post("/knowledge", status_code=status.HTTP_201_CREATED)
 def create_knowledge(
     payload: KnowledgeCreateRequest,
@@ -67,6 +89,13 @@ def create_knowledge(
 
     if not payload.evidence_url.strip().lower().startswith("https://"):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Evidence URL must use HTTPS.")
+
+    if actor.role == "state_admin" and actor.assigned_state_code:
+        if payload.jurisdiction_level != "state" or (payload.state_code or "").upper() != actor.assigned_state_code.upper():
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="State administrators may only author knowledge articles for their assigned state.",
+            )
 
     st_id = None
     if payload.state_code:
@@ -114,9 +143,7 @@ def update_knowledge(
     actor: User = Depends(require_roles("researcher", "content_editor", "state_admin", "super_admin")),
     db: Session = Depends(get_db),
 ):
-    art = db.query(KnowledgeArticle).filter(KnowledgeArticle.id == article_id).first()
-    if not art:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Knowledge article not found.")
+    art = _get_article_or_404_scoped(db, article_id, actor)
 
     if payload.title_en is not None:
         art.title_en = payload.title_en.strip()
@@ -146,9 +173,7 @@ def submit_knowledge_for_review(
     actor: User = Depends(require_roles("researcher", "content_editor", "state_admin", "super_admin")),
     db: Session = Depends(get_db),
 ):
-    art = db.query(KnowledgeArticle).filter(KnowledgeArticle.id == article_id).first()
-    if not art:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Knowledge article not found.")
+    art = _get_article_or_404_scoped(db, article_id, actor)
     art.status = "in_review"
     db.add(
         VerificationRecord(
@@ -173,9 +198,7 @@ def approve_knowledge(
     actor: User = Depends(require_roles("reviewer", "approver", "super_admin")),
     db: Session = Depends(get_db),
 ):
-    art = db.query(KnowledgeArticle).filter(KnowledgeArticle.id == article_id).first()
-    if not art:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Knowledge article not found.")
+    art = _get_article_or_404_scoped(db, article_id, actor)
 
     # Separation of duties: an author must NOT independently approve their own content
     if art.author_id and art.author_id == actor.id:
@@ -213,9 +236,7 @@ def publish_knowledge(
     actor: User = Depends(require_roles("approver", "super_admin")),
     db: Session = Depends(get_db),
 ):
-    art = db.query(KnowledgeArticle).filter(KnowledgeArticle.id == article_id).first()
-    if not art:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Knowledge article not found.")
+    art = _get_article_or_404_scoped(db, article_id, actor)
     if art.author_id and art.author_id == actor.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -372,12 +393,15 @@ def list_users(
     }
 
 
-@router.patch("/users/{user_id}/role")
+@router.patch(
+    "/users/{user_id}/role",
+    dependencies=[Depends(enforce_rate_limit("admin_ops", 60))],
+)
 def update_user_role(
     user_id: uuid.UUID,
     payload: RoleUpdateRequest,
     request: Request,
-    actor: User = Depends(require_roles("super_admin")),
+    actor: User = Depends(require_roles_with_recent_auth("super_admin")),
     db: Session = Depends(get_db),
 ):
     if payload.role not in ALL_ROLES:
@@ -385,10 +409,35 @@ def update_user_role(
     u = db.query(User).filter(User.id == user_id).first()
     if not u:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+    if u.id == actor.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Super administrators cannot change their own role.",
+        )
+
+    now = datetime.now(timezone.utc)
+    old_role = u.role
     u.role = payload.role
-    _log_audit(db, actor, "user_role_update", "user", str(u.id), {"role": payload.role}, request)
+    u.session_version += 1
+    active_sessions = (
+        db.query(UserSession)
+        .filter(UserSession.user_id == u.id, UserSession.revoked_at.is_(None))
+        .all()
+    )
+    for sess in active_sessions:
+        sess.revoked_at = now
+
+    _log_audit(
+        db,
+        actor,
+        "user_role_update",
+        "user",
+        str(u.id),
+        {"old_role": old_role, "new_role": payload.role, "sessions_revoked": len(active_sessions)},
+        request,
+    )
     db.commit()
-    return {"id": str(u.id), "role": u.role}
+    return {"id": str(u.id), "role": u.role, "sessions_revoked": len(active_sessions)}
 
 
 @router.get("/analytics")

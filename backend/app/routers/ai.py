@@ -17,7 +17,13 @@ from app.ai.rag_engine import (
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.rate_limit import enforce_rate_limit
-from app.core.security import check_sensitive_data, get_client_ip_hash, get_current_user_optional
+from app.core.security import (
+    check_sensitive_data,
+    get_client_ip_hash,
+    get_current_user_optional,
+    get_user_agent_hash,
+    hash_identifier,
+)
 from app.models.models import (
     Conversation,
     DiagnosticRule,
@@ -57,6 +63,7 @@ def ai_chat(
     db: Session = Depends(get_db),
 ):
     ip_hash = get_client_ip_hash(request)
+    anon_binding = hash_identifier(f"{ip_hash}:{get_user_agent_hash(request)}")
     conv = None
     if payload.conversation_id:
         conv = db.query(Conversation).filter(Conversation.id == payload.conversation_id).first()
@@ -65,7 +72,7 @@ def ai_chat(
         if conv.user_id is not None:
             if user is None or conv.user_id != user.id:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
-        elif conv.session_token_hash != ip_hash:
+        elif conv.session_token_hash != anon_binding:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found.")
 
     if not conv:
@@ -76,7 +83,7 @@ def ai_chat(
                 st_id = st.id
         conv = Conversation(
             user_id=user.id if user else None,
-            session_token_hash=ip_hash,
+            session_token_hash=anon_binding,
             language=payload.language or detect_language(payload.query),
             state_id=st_id,
             title=payload.query.strip()[:80],
@@ -301,7 +308,7 @@ def ai_eligibility_check(payload: AIEligibilityRequest, db: Session = Depends(ge
     }
 
 
-@router.post("/explain")
+@router.post("/explain", dependencies=[Depends(enforce_rate_limit("ai_explain", settings.rate_limit_ai_per_minute))])
 def ai_explain(payload: AIExplainRequest, db: Session = Depends(get_db)):
     rag = run_rag_pipeline(
         db=db,
@@ -319,7 +326,7 @@ def ai_explain(payload: AIExplainRequest, db: Session = Depends(get_db)):
     }
 
 
-@router.post("/draft")
+@router.post("/draft", dependencies=[Depends(enforce_rate_limit("ai_draft", settings.rate_limit_ai_per_minute))])
 def ai_draft(
     payload: AIDraftRequest,
     user: User | None = Depends(get_current_user_optional),

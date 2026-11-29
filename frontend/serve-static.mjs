@@ -22,7 +22,7 @@ const MIME_TYPES = {
   ".ico": "image/x-icon",
 };
 
-function setSecurityHeaders(res) {
+function setSecurityHeaders(res, pathname = "") {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
@@ -31,11 +31,25 @@ function setSecurityHeaders(res) {
     "Content-Security-Policy",
     "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https://janadhikar-api.onrender.com https://accounts.google.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
   );
+  if (
+    pathname.startsWith("/admin") ||
+    pathname.startsWith("/dashboard") ||
+    pathname.startsWith("/auth")
+  ) {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+  }
 }
 
 async function handleApiProxy(req, res, urlObj) {
   const relPath = urlObj.pathname.slice("/api/v1".length);
-  if (relPath.includes("..") || relPath.includes("\\")) {
+  if (
+    relPath !== "" &&
+    (!relPath.startsWith("/") ||
+      relPath.startsWith("//") ||
+      relPath.includes("..") ||
+      relPath.includes("\\") ||
+      relPath.includes("@"))
+  ) {
     res.writeHead(400, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ detail: "Invalid API path." }));
     return;
@@ -91,7 +105,7 @@ function resolveStaticFile(pathname) {
 
   for (const candidate of candidates) {
     const resolved = path.resolve(candidate);
-    if (!resolved.startsWith(OUT_DIR)) continue;
+    if (resolved !== OUT_DIR && !resolved.startsWith(OUT_DIR + path.sep)) continue;
     if (fs.existsSync(resolved) && fs.statSync(resolved).isFile()) {
       return resolved;
     }
@@ -101,8 +115,8 @@ function resolveStaticFile(pathname) {
 }
 
 const server = http.createServer(async (req, res) => {
-  setSecurityHeaders(res);
   const urlObj = new URL(req.url || "/", `http://${HOST}:${PORT}`);
+  setSecurityHeaders(res, urlObj.pathname);
 
   if (urlObj.pathname.startsWith("/api/v1")) {
     await handleApiProxy(req, res, urlObj);
