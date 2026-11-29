@@ -39,7 +39,7 @@ function renderFormattedText(text: string) {
 }
 
 function AssistantInner() {
-  const { lang, stateCode, setStateCode, accessToken } = useApp();
+  const { lang, stateCode, setStateCode, accessToken, user } = useApp();
   const searchParams = useSearchParams();
   const initialQ = searchParams.get("q") || "";
 
@@ -49,6 +49,8 @@ function AssistantInner() {
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [authRequired, setAuthRequired] = useState(false);
+  const [freeRemaining, setFreeRemaining] = useState<number | null>(null);
   const [autoRan, setAutoRan] = useState(false);
 
   useEffect(() => {
@@ -78,6 +80,12 @@ function AssistantInner() {
         }),
       });
       setConversationId(data.conversation_id);
+      if (typeof data.free_preview_remaining === "number") {
+        setFreeRemaining(data.free_preview_remaining);
+      } else {
+        setFreeRemaining(null);
+      }
+      setAuthRequired(false);
       setTurns((prev) => [
         ...prev,
         {
@@ -88,6 +96,10 @@ function AssistantInner() {
         },
       ]);
     } catch (err: any) {
+      if (err?.status === 401) {
+        setAuthRequired(true);
+        setFreeRemaining(0);
+      }
       setError(err.message || "Unable to reach AI Assistant right now.");
     } finally {
       setLoading(false);
@@ -165,6 +177,22 @@ function AssistantInner() {
             <strong>Privacy Guard:</strong> Never enter your 12-digit Aadhaar number, OTP, UPI PIN, or bank passwords. JanAdhikar automatically blocks sensitive credentials.
           </span>
         </div>
+        {!user && (
+          <div className="mt-3 bg-emerald-50 border border-emerald-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-900">
+            <span>
+              {freeRemaining === null
+                ? lang === "hi"
+                  ? "मुफ़्त पूर्वावलोकन: बिना खाते के 3 प्रश्न पूछें — असीमित सहायता के लिए मुफ़्त साइन इन करें।"
+                  : "Free Preview: Try up to 3 questions without an account — sign in free for unlimited AI assistance."
+                : lang === "hi"
+                ? `मुफ़्त पूर्वावलोकन: ${freeRemaining} प्रश्न शेष`
+                : `Free Preview: ${freeRemaining} question${freeRemaining === 1 ? "" : "s"} remaining`}
+            </span>
+            <Link href="/login" className="font-semibold text-primary hover:underline">
+              {lang === "hi" ? "मुफ़्त साइन इन करें →" : "Sign in free →"}
+            </Link>
+          </div>
+        )}
       </div>
 
       {/* Conversation Feed */}
@@ -384,8 +412,32 @@ function AssistantInner() {
             Retrieving verified official sources & diagnosing jurisdiction...
           </div>
         )}
-        {error && (
+        {error && !authRequired && (
           <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-sm text-red-700">{error}</div>
+        )}
+        {authRequired && (
+          <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-3">
+            <p className="text-sm font-semibold text-secondary">
+              {lang === "hi"
+                ? "असीमित AI नागरिक सहायता के लिए साइन इन करें"
+                : "Sign in to continue with unlimited AI Citizen Assistance"}
+            </p>
+            <p className="text-xs text-ink">{error}</p>
+            <div className="flex flex-wrap gap-2.5">
+              <Link
+                href="/login"
+                className="px-4 py-2 rounded-xl bg-primary text-white text-xs font-semibold hover:bg-emerald-800"
+              >
+                {lang === "hi" ? "साइन इन करें (Google / ईमेल)" : "Sign In (Google / Email)"}
+              </Link>
+              <Link
+                href="/register"
+                className="px-4 py-2 rounded-xl bg-white border border-slate-300 text-secondary text-xs font-semibold hover:bg-slate-50"
+              >
+                {lang === "hi" ? "मुफ़्त खाता बनाएं" : "Create Free Account"}
+              </Link>
+            </div>
+          </div>
         )}
       </div>
 

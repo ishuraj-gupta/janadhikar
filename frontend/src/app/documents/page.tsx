@@ -1,13 +1,14 @@
 "use client";
 
 import React, { Suspense, useEffect, useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AlertTriangle, CheckCircle2, Download, Printer } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { apiFetch } from "@/lib/api";
 
 function DocumentGeneratorInner() {
-  const { lang, accessToken } = useApp();
+  const { lang, accessToken, user } = useApp();
   const searchParams = useSearchParams();
   const initialTpl = searchParams.get("template") || "";
 
@@ -20,6 +21,7 @@ function DocumentGeneratorInner() {
   const [requiredDocs, setRequiredDocs] = useState<string[]>([]);
   const [disclaimer, setDisclaimer] = useState("");
   const [error, setError] = useState("");
+  const [authRequired, setAuthRequired] = useState(false);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -67,7 +69,11 @@ function DocumentGeneratorInner() {
       setPreviewText(res.rendered_content);
       setRequiredDocs(res.required_documents || []);
       setDisclaimer(res.disclaimer || "");
+      setAuthRequired(false);
     } catch (err: any) {
+      if (err?.status === 401) {
+        setAuthRequired(true);
+      }
       setError(err.message || "Unable to generate draft.");
     } finally {
       setLoading(false);
@@ -98,6 +104,37 @@ function DocumentGeneratorInner() {
             ? "हिंदी या अंग्रेजी में पेशेवर सरकारी आवेदन, सुधार अनुरोध और शिकायत पत्र तैयार करें, संपादित करें और PDF के रूप में प्रिंट/डाउनलोड करें।"
             : "Prepare editable, print-ready Hindi & English applications, grievance letters, and correction requests with required document checklists."}
         </p>
+        {!user && (
+          <div className="mt-3 bg-emerald-50 border border-emerald-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-900">
+            <span>
+              {lang === "hi"
+                ? "मुफ़्त पूर्वावलोकन: बिना साइन इन के 1 नमूना पत्र बनाएं — असीमित पत्रों के लिए मुफ़्त साइन इन करें।"
+                : "Free Preview: Generate 1 sample letter without an account — sign in free for unlimited drafts."}
+            </span>
+            <Link href="/login" className="font-semibold text-primary hover:underline">
+              {lang === "hi" ? "मुफ़्त साइन इन करें →" : "Sign in free →"}
+            </Link>
+          </div>
+        )}
+        {authRequired && error && (
+          <div className="mt-3 p-4 rounded-xl bg-amber-50 border border-amber-200 space-y-2.5">
+            <p className="text-sm font-semibold text-secondary">{error}</p>
+            <div className="flex flex-wrap gap-2">
+              <Link
+                href="/login"
+                className="px-4 py-2 rounded-lg bg-primary text-white text-xs font-semibold hover:bg-emerald-800"
+              >
+                {lang === "hi" ? "साइन इन करें" : "Sign In (Google / Email)"}
+              </Link>
+              <Link
+                href="/register"
+                className="px-4 py-2 rounded-lg bg-white border border-slate-300 text-secondary text-xs font-semibold hover:bg-slate-50"
+              >
+                {lang === "hi" ? "मुफ़्त खाता बनाएं" : "Create Free Account"}
+              </Link>
+            </div>
+          </div>
+        )}
 
         <div className="mt-4 bg-amber-50 border border-amber-200 rounded-xl p-3 flex items-start gap-2.5 text-xs text-amber-900">
           <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />

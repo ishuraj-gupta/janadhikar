@@ -44,6 +44,8 @@ class Settings(BaseSettings):
     otp_max_attempts: int = 5
     max_failed_login_attempts: int = 5
     lockout_minutes: int = 15
+    anon_ai_free_limit: int = 3
+    anon_draft_free_limit: int = 1
     cookie_domain: str = Field(default="")
     cookie_secure: bool | None = Field(default=None)
     cookie_samesite: str = Field(default="")

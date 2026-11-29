@@ -15,6 +15,7 @@ settings = get_settings()
 _lock = threading.Lock()
 _memory_buckets: dict[str, list[float]] = defaultdict(list)
 _memory_cache: dict[str, tuple[float, Any]] = {}
+_memory_quotas: dict[str, tuple[float, int]] = {}
 _redis_client = None
 
 
@@ -98,6 +99,55 @@ def cache_get(key: str) -> Optional[str]:
             _memory_cache.pop(key, None)
             return None
         return value
+
+
+def get_quota_count(scope: str, identifier: str) -> int:
+    """Return current usage count for a 24h soft-gate quota key."""
+    key = f"quota:{scope}:{hash_identifier(identifier)[:32]}"
+    r = _get_redis()
+    if r is not None:
+        try:
+            val = r.get(key)
+            return int(val) if val else 0
+        except Exception:
+            pass
+    now = time.time()
+    with _lock:
+        item = _memory_quotas.get(key)
+        if not item:
+            return 0
+        expires_at, count = item
+        if now > expires_at:
+            _memory_quotas.pop(key, None)
+            return 0
+        return count
+
+
+def increment_quota_count(scope: str, identifier: str, ttl_seconds: int = 86400) -> int:
+    """Increment and return usage count for a soft-gate quota key."""
+    key = f"quota:{scope}:{hash_identifier(identifier)[:32]}"
+    r = _get_redis()
+    if r is not None:
+        try:
+            count = int(r.incr(key))
+            if count == 1:
+                r.expire(key, ttl_seconds)
+            return count
+        except Exception:
+            pass
+    now = time.time()
+    with _lock:
+        if len(_memory_quotas) > 2000:
+            stale = [k for k, (exp, _) in _memory_quotas.items() if now > exp]
+            for sk in stale:
+                _memory_quotas.pop(sk, None)
+        item = _memory_quotas.get(key)
+        if not item or now > item[0]:
+            _memory_quotas[key] = (now + ttl_seconds, 1)
+            return 1
+        new_count = item[1] + 1
+        _memory_quotas[key] = (item[0], new_count)
+        return new_count
 
 
 def cache_set(key: str, value: str, ttl_seconds: int = 120) -> None:

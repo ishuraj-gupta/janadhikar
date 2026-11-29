@@ -93,7 +93,9 @@ export async function apiFetch<T = any>(path: string, options: ApiOptions = {}):
           }
         }
         emitApiStatus("ready");
-        throw new Error(detail);
+        const apiErr = new Error(detail) as Error & { status?: number };
+        apiErr.status = res.status;
+        throw apiErr;
       }
 
       emitApiStatus("ready");

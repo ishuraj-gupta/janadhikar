@@ -733,3 +733,70 @@ def test_public_registration_and_login_work_without_email_or_sms_providers():
     assert cfg_enabled.status_code == 200
     assert cfg_enabled.json()["email_otp_enabled"] is True
     assert cfg_enabled.json()["sms_otp_enabled"] is True
+
+
+def test_soft_gate_anonymous_ai_and_draft_quotas_enforced_on_backend():
+    anon_client = TestClient(app)
+    anon_headers = {"User-Agent": "JanAdhikar-SoftGate-Client/1.0"}
+
+    # 1. Anonymous user gets 3 free AI Assistant questions, then 4th is rejected with 401
+    for idx, expected_rem in enumerate([2, 1, 0], start=1):
+        res = anon_client.post(
+            "/api/v1/ai/chat",
+            json={"query": f"Pension payment delayed question {idx}"},
+            headers=anon_headers,
+        )
+        assert res.status_code == 200, res.text
+        body = res.json()
+        assert body["free_preview_limit"] == 3
+        assert body["free_preview_remaining"] == expected_rem
+
+    blocked_chat = anon_client.post(
+        "/api/v1/ai/chat",
+        json={"query": "4th anonymous question without login"},
+        headers=anon_headers,
+    )
+    assert blocked_chat.status_code == 401
+    assert blocked_chat.headers.get("X-Auth-Required") == "true"
+
+    # 2. Anonymous user gets 1 free document draft, then 2nd is rejected with 401
+    draft_payload = {
+        "template_slug": "pension-delay-grievance",
+        "language": "en",
+        "fields": {
+            "applicant_name": "Ramesh Kumar",
+            "state": "Jharkhand",
+            "district": "Ranchi",
+            "address": "Kanke Road",
+            "scheme_name": "Old Age Pension",
+            "application_id": "PEN-2026-99",
+            "bank_name": "SBI",
+            "delay_months": "2",
+        },
+    }
+    first_draft = anon_client.post("/api/v1/ai/draft", json=draft_payload, headers=anon_headers)
+    assert first_draft.status_code == 200, first_draft.text
+    assert first_draft.json()["free_preview_limit"] == 1
+    assert first_draft.json()["free_preview_remaining"] == 0
+
+    second_draft = anon_client.post("/api/v1/ai/draft", json=draft_payload, headers=anon_headers)
+    assert second_draft.status_code == 401
+    assert second_draft.headers.get("X-Auth-Required") == "true"
+
+    # 3. Signed-in citizen has unlimited AI chat & document drafting (free_preview_limit is None)
+    _register_and_activate("Soft Gate Citizen", "zt.softgate@example.org", "9820000099", "Sg8!VaultOak#99")
+    auth = _login("zt.softgate@example.org", "Sg8!VaultOak#99")
+    tok_headers = {"Authorization": f"Bearer {auth['access_token']}", **anon_headers}
+
+    auth_chat = anon_client.post(
+        "/api/v1/ai/chat",
+        json={"query": "Authenticated follow-up question on pension"},
+        headers=tok_headers,
+    )
+    assert auth_chat.status_code == 200, auth_chat.text
+    assert auth_chat.json()["free_preview_limit"] is None
+    assert auth_chat.json()["free_preview_remaining"] is None
+
+    auth_draft = anon_client.post("/api/v1/ai/draft", json=draft_payload, headers=tok_headers)
+    assert auth_draft.status_code == 200, auth_draft.text
+    assert auth_draft.json()["free_preview_limit"] is None

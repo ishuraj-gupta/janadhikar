@@ -16,7 +16,7 @@ from app.ai.rag_engine import (
 )
 from app.core.config import get_settings
 from app.core.database import get_db
-from app.core.rate_limit import enforce_rate_limit
+from app.core.rate_limit import enforce_rate_limit, get_quota_count, increment_quota_count
 from app.core.security import (
     check_sensitive_data,
     get_client_ip_hash,
@@ -91,6 +91,28 @@ def ai_chat(
         db.add(conv)
         db.flush()
 
+    anon_used = 0
+    if user is None:
+        anon_used = (
+            db.query(Message)
+            .join(Conversation, Message.conversation_id == Conversation.id)
+            .filter(
+                Conversation.user_id.is_(None),
+                Conversation.session_token_hash == anon_binding,
+                Message.sender == "citizen",
+            )
+            .count()
+        )
+        if anon_used >= settings.anon_ai_free_limit:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=(
+                    f"You have used all {settings.anon_ai_free_limit} free preview questions. "
+                    "Sign in or create a free JanAdhikar account to continue with unlimited AI Citizen Assistance."
+                ),
+                headers={"X-Auth-Required": "true"},
+            )
+
     rag = run_rag_pipeline(
         db=db,
         query=payload.query,
@@ -123,6 +145,13 @@ def ai_chat(
     db.commit()
     db.refresh(assistant_msg)
 
+    free_limit = settings.anon_ai_free_limit if user is None else None
+    free_remaining = (
+        max(0, settings.anon_ai_free_limit - (anon_used + (0 if rag.safety_blocked else 1)))
+        if user is None
+        else None
+    )
+
     return {
         "conversation_id": str(conv.id),
         "message_id": str(assistant_msg.id),
@@ -141,6 +170,8 @@ def ai_chat(
         "abstained": rag.abstained,
         "safety_blocked": rag.safety_blocked,
         "disclaimer": rag.disclaimer,
+        "free_preview_limit": free_limit,
+        "free_preview_remaining": free_remaining,
     }
 
 
@@ -329,6 +360,7 @@ def ai_explain(payload: AIExplainRequest, db: Session = Depends(get_db)):
 @router.post("/draft", dependencies=[Depends(enforce_rate_limit("ai_draft", settings.rate_limit_ai_per_minute))])
 def ai_draft(
     payload: AIDraftRequest,
+    request: Request,
     user: User | None = Depends(get_current_user_optional),
     db: Session = Depends(get_db),
 ):
@@ -338,6 +370,19 @@ def ai_draft(
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Blocked sensitive field '{k}': {msg}",
+            )
+
+    anon_binding = hash_identifier(f"{get_client_ip_hash(request)}:{get_user_agent_hash(request)}")
+    if user is None:
+        drafts_used = get_quota_count("anon_ai_draft", anon_binding)
+        if drafts_used >= settings.anon_draft_free_limit:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=(
+                    f"Free preview allows {settings.anon_draft_free_limit} sample document draft. "
+                    "Sign in or create a free JanAdhikar account to generate unlimited formal letters."
+                ),
+                headers={"X-Auth-Required": "true"},
             )
 
     tpl = db.query(Template).filter(Template.slug == payload.template_slug, Template.is_active == True).first()  # noqa: E712
@@ -365,6 +410,8 @@ def ai_draft(
 
     rendered = re.sub(r"\{\{([a-zA-Z0-9_]+)\}\}", _replace, raw_body)
 
+    free_limit = settings.anon_draft_free_limit if user is None else None
+    free_remaining = None
     if user:
         db.add(
             GeneratedDocument(
@@ -377,6 +424,9 @@ def ai_draft(
             )
         )
         db.commit()
+    else:
+        drafts_now = increment_quota_count("anon_ai_draft", anon_binding)
+        free_remaining = max(0, settings.anon_draft_free_limit - drafts_now)
 
     return {
         "template_slug": tpl.slug,
@@ -389,6 +439,8 @@ def ai_draft(
             if payload.language == "hi"
             else "Prepared using JanAdhikar Document Generator. This is a citizen draft, not an official government form; verify all details before submission."
         ),
+        "free_preview_limit": free_limit,
+        "free_preview_remaining": free_remaining,
     }
 
 

@@ -34,8 +34,8 @@ const FAQS = [
   {
     q_en: "Do I need to create an account or share my Aadhaar number?",
     q_hi: "क्या मुझे खाता बनाना या आधार नंबर साझा करना आवश्यक है?",
-    a_en: "No registration is required to search schemes, diagnose problems, use the AI Assistant, or generate application letters. JanAdhikar strictly prohibits collecting Aadhaar numbers, OTPs, bank passwords, or UPI PINs.",
-    a_hi: "योजनाएं खोजने, समस्या जांचने, AI सहायक का उपयोग करने या पत्र बनाने के लिए पंजीकरण की आवश्यकता नहीं है। जनअधिकार कभी भी आधार नंबर, OTP या बैंक पिन नहीं मांगता।",
+    a_en: "No registration is required to search schemes, diagnose problems, browse state directories, or try the AI Assistant (3 free preview questions) and Document Generator (1 free sample draft). A free JanAdhikar account (Google or Email) unlocks unlimited AI assistance, unlimited formal letters, and saved case tracking. JanAdhikar strictly prohibits collecting Aadhaar numbers, OTPs, bank passwords, or UPI PINs.",
+    a_hi: "योजनाएं खोजने, समस्या जांचने या AI सहायक (3 मुफ़्त प्रश्न) व पत्र जनरेटर (1 मुफ़्त नमूना) आज़माने के लिए पंजीकरण आवश्यक नहीं है। असीमित सहायता और केस ट्रैकिंग के लिए मुफ़्त खाता बनाएं। जनअधिकार कभी भी आधार नंबर, OTP या बैंक पिन नहीं मांगता।",
   },
   {
     q_en: "Can JanAdhikar tell me my exact live pension or scholarship status?",
