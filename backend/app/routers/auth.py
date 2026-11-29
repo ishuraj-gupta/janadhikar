@@ -397,50 +397,6 @@ def register_start(
         )
         db.add(ConsentRecord(user_id=user.id, consent_type="dpdp_account", granted=True, ip_hash=ip_hash))
 
-    email_otp_enabled = is_email_otp_configured(notifier)
-    if not email_otp_enabled:
-        user.account_status = "active"
-        user.is_active = True
-        user.password_changed_at = now
-        record_security_event(
-            db,
-            user_id=user.id,
-            event_type="account_activated_password_only",
-            channel="password",
-            outcome="success",
-            details={"email_verified": False, "phone_verified": False},
-            ip_hash=ip_hash,
-        )
-        db.add(
-            AuditLog(
-                actor_id=user.id,
-                action="user_registered",
-                resource_type="user",
-                resource_id=str(user.id),
-                details_json={"role": user.role, "email_verified": False, "phone_verified": False},
-                ip_hash=ip_hash,
-            )
-        )
-        db.commit()
-        tok = _create_authenticated_session(
-            db,
-            user=user,
-            remember_me=False,
-            auth_method="password",
-            request=request,
-            response=response,
-        )
-        return {
-            "status": "account_activated",
-            "email_verified": False,
-            "phone_verified": False,
-            "message": "Account created! You are now signed in to JanAdhikar.",
-            "access_token": tok.access_token,
-            "refresh_token": tok.refresh_token,
-            "csrf_token": tok.csrf_token,
-            "user": tok.user,
-        }
-
     flow_token = create_flow_token("register", str(user.id), ttl_minutes=25)
     challenge = issue_otp_challenge(
         db,
@@ -474,6 +430,7 @@ def register_start(
 def register_verify_email(
     payload: OTPVerifyRequest,
     request: Request,
+    response: Response,
     db: Session = Depends(get_db),
     notifier: NotificationBackend = Depends(get_notification_service),
 ):
@@ -520,11 +477,23 @@ def register_verify_email(
             )
         )
         db.commit()
+        tok = _create_authenticated_session(
+            db,
+            user=user,
+            remember_me=payload.remember_me,
+            auth_method="email_otp",
+            request=request,
+            response=response,
+        )
         return {
             "status": "account_activated",
             "email_verified": True,
             "phone_verified": False,
-            "message": "Email verified! Your account is now active — please sign in.",
+            "message": "Email verified! Your account is now active.",
+            "access_token": tok.access_token,
+            "refresh_token": tok.refresh_token,
+            "csrf_token": tok.csrf_token,
+            "user": tok.user,
         }
 
     # Keep account inactive until Phone OTP is ALSO verified!

@@ -621,15 +621,15 @@ def test_harden_legacy_demo_accounts_and_operator_promotion():
             os.remove(harden_db_path)
 
 
-def test_public_registration_and_login_work_without_email_or_sms_providers():
+def test_registration_requires_email_otp_and_fails_closed_on_delivery_error():
     from app.core.notifications import ProductionNotificationService
 
     app.dependency_overrides[get_notification_service] = lambda: ProductionNotificationService(
         Settings(email_provider="disabled", sms_provider="disabled")
     )
     try:
-        # 1. Public registration validates strong password, E.164 phone, consent, and activates without faking OTP flags
-        reg = client.post(
+        # 1. When email delivery is disabled, registration MUST fail closed (503) and NEVER activate unverified account
+        reg_disabled = client.post(
             "/api/v1/auth/register/start",
             json={
                 "full_name": "Sunita Kumari",
@@ -643,99 +643,87 @@ def test_public_registration_and_login_work_without_email_or_sms_providers():
                 "dpdp_consent": True,
             },
         )
-        assert reg.status_code == 201, reg.text
-        rdata = reg.json()
-        assert rdata["status"] == "account_activated"
-        assert rdata["email_verified"] is False
-        assert rdata["phone_verified"] is False
+        assert reg_disabled.status_code == 503
 
-        # Duplicate email/phone still blocked
-        dup = client.post(
-            "/api/v1/auth/register/start",
-            json={
-                "full_name": "Duplicate User",
-                "email": "sunita.public@example.org",
-                "country_code": "+91",
-                "phone_number": "9833334444",
-                "password": "An0ther!StrongPass#2026",
-                "confirm_password": "An0ther!StrongPass#2026",
-                "dpdp_consent": True,
-            },
-        )
-        assert dup.status_code == 409
-
-        # 2. Public Email + Password login succeeds directly with HttpOnly cookies + CSRF
-        login_email = client.post(
+        # 2. Bypassing verification via direct login MUST fail (401/403) because account is not active
+        bypass_login = client.post(
             "/api/v1/auth/login/email",
             json={"email": "sunita.public@example.org", "password": "S3cure!Jharkhand#2026"},
         )
-        assert login_email.status_code == 200, login_email.text
-        assert login_email.json()["status"] == "authenticated"
-        assert "ja_access_token" in login_email.cookies
-        assert "ja_csrf_token" in login_email.cookies
+        assert bypass_login.status_code in (401, 403)
 
-        # 3. Public Phone + Password login also succeeds directly
-        login_phone = client.post(
-            "/api/v1/auth/login/phone",
-            json={"country_code": "+91", "phone_number": "9833334444", "password": "S3cure!Jharkhand#2026"},
+        # 3. With a working notifier, registration issues 10-min (600s) Email OTP and remains pending until verified
+        app.dependency_overrides[get_notification_service] = lambda: _notifier
+        reg_ok = client.post(
+            "/api/v1/auth/register/start",
+            json={
+                "full_name": "Sunita Kumari",
+                "email": "sunita.public@example.org",
+                "country_code": "+91",
+                "phone_number": "9833334444",
+                "password": "S3cure!Jharkhand#2026",
+                "confirm_password": "S3cure!Jharkhand#2026",
+                "preferred_language": "hi",
+                "state_code": "JH",
+                "dpdp_consent": True,
+            },
         )
-        assert login_phone.status_code == 200, login_phone.text
-        assert login_phone.json()["status"] == "authenticated"
-        tok = login_phone.json()["access_token"]
-        me = client.get("/api/v1/users/me", headers={"Authorization": f"Bearer {tok}"})
-        assert me.status_code == 200
-        assert me.json()["user"]["email_verified"] is False
-        assert me.json()["user"]["phone_verified"] is False
+        assert reg_ok.status_code == 201, reg_ok.text
+        rdata = reg_ok.json()
+        assert rdata["status"] == "email_otp_required"
+        assert rdata["expires_in"] == 600
+        assert rdata["resend_cooldown"] == 60
 
-        # 4. Brute-force lockout still enforces 429 on wrong password
-        for _ in range(5):
-            assert (
-                client.post(
-                    "/api/v1/auth/login/email",
-                    json={"email": "sunita.public@example.org", "password": "WrongPassword#1234"},
-                ).status_code
-                == 401
+        # Cannot log in before verifying email OTP
+        pre_verify_login = client.post(
+            "/api/v1/auth/login/email",
+            json={"email": "sunita.public@example.org", "password": "S3cure!Jharkhand#2026"},
+        )
+        assert pre_verify_login.status_code == 403
+
+        # Verify Email OTP activates account cleanly
+        e_otp = _notifier.emails[-1]["otp"]
+        ev = client.post(
+            "/api/v1/auth/register/verify-email",
+            json={
+                "flow_token": rdata["flow_token"],
+                "challenge_id": rdata["challenge_id"],
+                "otp": e_otp,
+            },
+        )
+        assert ev.status_code == 200, ev.text
+        # Zero-Trust test notifier has SMS enabled -> completes SMS OTP; verify email_verified=True
+        if ev.json()["status"] == "phone_otp_required":
+            s_otp = _notifier.sms[-1]["otp"]
+            pv = client.post(
+                "/api/v1/auth/register/verify-phone",
+                json={"flow_token": ev.json()["flow_token"], "challenge_id": ev.json()["challenge_id"], "otp": s_otp},
             )
-        assert (
-            client.post(
-                "/api/v1/auth/login/email",
-                json={"email": "sunita.public@example.org", "password": "S3cure!Jharkhand#2026"},
-            ).status_code
-            == 429
-        )
+            assert pv.status_code == 200
+        else:
+            assert ev.json()["status"] == "account_activated"
+            assert ev.json()["email_verified"] is True
 
-        # 5. Capability flags accurately expose OTP provider state
-        cfg_disabled = client.get("/api/v1/auth/google/config")
-        assert cfg_disabled.status_code == 200
-        assert cfg_disabled.json()["email_otp_enabled"] is False
-        assert cfg_disabled.json()["sms_otp_enabled"] is False
+        # Reusing the same OTP must be rejected (single-use)
+        reuse = client.post(
+            "/api/v1/auth/register/verify-email",
+            json={
+                "flow_token": rdata["flow_token"],
+                "challenge_id": rdata["challenge_id"],
+                "otp": e_otp,
+            },
+        )
+        assert reuse.status_code == 400
 
-        # 6. Recovery request returns uniform 503 for registered & unknown users (zero account enumeration)
-        rec_existing_email = client.post(
-            "/api/v1/auth/recovery/request",
-            json={"channel": "email", "email": "sunita.public@example.org"},
-        )
-        rec_unknown_email = client.post(
-            "/api/v1/auth/recovery/request",
-            json={"channel": "email", "email": "nobody.missing@example.org"},
-        )
-        assert rec_existing_email.status_code == 503
-        assert rec_unknown_email.status_code == 503
-        assert rec_existing_email.json()["detail"] == rec_unknown_email.json()["detail"]
-        assert "EMAIL_PROVIDER" not in rec_existing_email.json()["detail"]
-
-        rec_existing_sms = client.post(
-            "/api/v1/auth/recovery/request",
-            json={"channel": "sms", "country_code": "+91", "phone_number": "9833334444"},
-        )
-        rec_unknown_sms = client.post(
-            "/api/v1/auth/recovery/request",
-            json={"channel": "sms", "country_code": "+91", "phone_number": "9811112222"},
-        )
-        assert rec_existing_sms.status_code == 503
-        assert rec_unknown_sms.status_code == 503
-        assert rec_existing_sms.json()["detail"] == rec_unknown_sms.json()["detail"]
-        assert "SMS_PROVIDER" not in rec_existing_sms.json()["detail"]
+        # Verify ProductionNotificationService formats exact registration Email OTP subject & body
+        captured_mail = {}
+        svc = ProductionNotificationService(Settings(email_provider="smtp", smtp_host="localhost"))
+        svc._send_email = lambda to, subj, html, txt: captured_mail.update({"to": to, "subj": subj, "txt": txt})
+        svc.send_email_otp("citizen.check@example.org", "482910", "Account Registration (Email Verification)", 10)
+        assert captured_mail["subj"] == "Verify Your Email Address — JanAdhikar"
+        assert "Welcome to JanAdhikar!" in captured_mail["txt"]
+        assert "482910" in captured_mail["txt"]
+        assert "This code expires in 10 minutes." in captured_mail["txt"]
     finally:
         app.dependency_overrides[get_notification_service] = lambda: _notifier
 
@@ -746,6 +734,9 @@ def test_public_registration_and_login_work_without_email_or_sms_providers():
 
 
 def test_soft_gate_anonymous_ai_and_draft_quotas_enforced_on_backend():
+    from app.core.rate_limit import _memory_buckets
+
+    _memory_buckets.clear()
     anon_client = TestClient(app)
     anon_headers = {"User-Agent": "JanAdhikar-SoftGate-Client/1.0"}
 

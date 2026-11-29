@@ -145,6 +145,11 @@ export default function RegisterPage() {
       }),
     });
     if (res.status === "account_activated") {
+      if (res.access_token && res.user) {
+        setAuthSession(res.user, res.access_token, res.refresh_token);
+        router.push("/dashboard");
+        return;
+      }
       setDoneMsg(res.message || "Email verified! Your account is now active — please sign in.");
       setStep("done");
       return;
@@ -364,7 +369,11 @@ export default function RegisterPage() {
         {step === "email_otp" && (
           <OtpVerificationCard
             title="Verify Your Email Address"
-            subtitle="Step 2 of 3: Enter the 6-digit code sent to your email address. After verification, we will send an SMS OTP to your phone."
+            subtitle={
+              authCaps && !authCaps.sms_otp_enabled
+                ? "Enter the 6-digit code sent to your email address (valid for 10 minutes) to activate your account."
+                : "Step 2 of 3: Enter the 6-digit code sent to your email address. After verification, we will send an SMS OTP to your phone."
+            }
             channel="email"
             maskedTarget={maskedEmail}
             flowToken={flowToken}
@@ -374,7 +383,11 @@ export default function RegisterPage() {
             resendCooldown={resendCooldown}
             onChallengeRefreshed={setChallengeId}
             onVerify={handleVerifyEmail}
-            verifyLabel="Verify Email & Continue to SMS OTP"
+            verifyLabel={
+              authCaps && !authCaps.sms_otp_enabled
+                ? "Verify Email"
+                : "Verify Email & Continue to SMS OTP"
+            }
           />
         )}
 

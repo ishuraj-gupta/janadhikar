@@ -285,20 +285,40 @@ class ProductionNotificationService:
         )
 
     def send_email_otp(self, to_email: str, otp: str, purpose_label: str, expires_minutes: int) -> None:
-        subject = f"JanAdhikar Verification Code ({purpose_label})"
-        text_body = (
-            f"Your JanAdhikar one-time verification code for {purpose_label} is: {otp}\n"
-            f"This code expires in {expires_minutes} minutes and can only be used once.\n"
-            "Never share this code with anyone. JanAdhikar is an independent citizen platform."
-        )
-        html_body = (
-            "<div style='font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;'>"
-            "<h2 style='color:#10243A;margin:0 0 8px;'>JanAdhikar Security Verification</h2>"
-            f"<p style='color:#334155;font-size:14px;'>Use the 6-digit code below for <strong>{purpose_label}</strong>:</p>"
-            f"<div style='font-size:28px;font-weight:700;letter-spacing:6px;color:#166534;background:#f0fdf4;padding:14px 20px;border-radius:8px;text-align:center;margin:16px 0;'>{otp}</div>"
-            f"<p style='color:#475569;font-size:12px;'>Valid for {expires_minutes} minutes. Single-use only. Do not share this code with anyone.</p>"
-            "</div>"
-        )
+        if "Registration" in purpose_label:
+            subject = "Verify Your Email Address — JanAdhikar"
+            text_body = (
+                "Welcome to JanAdhikar!\n\n"
+                "To complete your account registration, enter the following verification code:\n\n"
+                f"{otp}\n\n"
+                f"This code expires in {expires_minutes} minutes.\n\n"
+                "Do not share this code with anyone.\n\n"
+                "If you did not request this verification, you can safely ignore this email."
+            )
+            html_body = (
+                "<div style='font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;'>"
+                "<h2 style='color:#10243A;margin:0 0 8px;'>Welcome to JanAdhikar!</h2>"
+                "<p style='color:#334155;font-size:14px;'>To complete your account registration, enter the following verification code:</p>"
+                f"<div style='font-size:28px;font-weight:700;letter-spacing:6px;color:#166534;background:#f0fdf4;padding:14px 20px;border-radius:8px;text-align:center;margin:16px 0;'>{otp}</div>"
+                f"<p style='color:#475569;font-size:12px;'>This code expires in {expires_minutes} minutes. Do not share this code with anyone.</p>"
+                "<p style='color:#64748B;font-size:12px;'>If you did not request this verification, you can safely ignore this email.</p>"
+                "</div>"
+            )
+        else:
+            subject = f"JanAdhikar Verification Code ({purpose_label})"
+            text_body = (
+                f"Your JanAdhikar one-time verification code for {purpose_label} is: {otp}\n"
+                f"This code expires in {expires_minutes} minutes and can only be used once.\n"
+                "Never share this code with anyone. JanAdhikar is an independent citizen platform."
+            )
+            html_body = (
+                "<div style='font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;'>"
+                "<h2 style='color:#10243A;margin:0 0 8px;'>JanAdhikar Security Verification</h2>"
+                f"<p style='color:#334155;font-size:14px;'>Use the 6-digit code below for <strong>{purpose_label}</strong>:</p>"
+                f"<div style='font-size:28px;font-weight:700;letter-spacing:6px;color:#166534;background:#f0fdf4;padding:14px 20px;border-radius:8px;text-align:center;margin:16px 0;'>{otp}</div>"
+                f"<p style='color:#475569;font-size:12px;'>Valid for {expires_minutes} minutes. Single-use only. Do not share this code with anyone.</p>"
+                "</div>"
+            )
         self._send_email(to_email, subject, html_body, text_body)
         logger.info("Dispatched email OTP for %s to %s", purpose_label, mask_email(to_email))
 

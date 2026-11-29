@@ -278,9 +278,10 @@ def verify_otp_challenge(
     if expires_at and expires_at <= now:
         challenge.invalidated_at = now
         db.commit()
+        expires_min = max(1, settings.otp_expiry_seconds // 60)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Verification code expired (5-minute limit). Please request a new code.",
+            detail=f"Verification code expired ({expires_min}-minute limit). Please request a new code.",
         )
 
     if challenge.attempts >= challenge.max_attempts:
