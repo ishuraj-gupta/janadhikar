@@ -50,7 +50,8 @@ export const UI_TEXT = {
     footer: {
       disclaimer:
         "JanAdhikar is an independent social-impact technology initiative. It is NOT affiliated with the Government of India or any State Government, and cannot check live personal application statuses or submit official complaints on your behalf.",
-      copyright: "© 2026 JanAdhikar Initiative. Independent Public Information Platform.",
+      founderAttribution: "JanAdhikar — Founded and Created by Ishuraj Gupta.",
+      copyright: "© 2026 JanAdhikar. All rights reserved.",
     },
   },
   hi: {
@@ -102,7 +103,8 @@ export const UI_TEXT = {
     footer: {
       disclaimer:
         "जनअधिकार एक स्वतंत्र सामाजिक-प्रभाव प्रौद्योगिकी पहल है। यह भारत सरकार या किसी राज्य सरकार से संबद्ध नहीं है, और न ही किसी नागरिक के आवेदन की लाइव स्थिति देख सकता है।",
-      copyright: "© 2026 जनअधिकार पहल। स्वतंत्र जन-सूचना सहायता मंच।",
+      founderAttribution: "जनअधिकार — संस्थापक एवं निर्माता: ईशुराज गुप्ता।",
+      copyright: "© 2026 जनअधिकार। सर्वाधिकार सुरक्षित।",
     },
   },
 } as const;

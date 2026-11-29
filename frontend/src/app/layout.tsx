@@ -27,7 +27,10 @@ export const metadata: Metadata = {
     template: "%s | JANADHIKAR",
   },
   description:
-    "Independent AI-powered Indian citizen assistance platform to discover verified government schemes, diagnose delayed applications, and draft formal applications in English & Hindi.",
+    "Independent AI-powered Indian citizen assistance platform founded by Ishuraj Gupta to discover verified government schemes, diagnose delayed applications, and draft formal applications in English & Hindi.",
+  authors: [{ name: "Ishuraj Gupta" }],
+  creator: "Ishuraj Gupta",
+  publisher: "JanAdhikar",
   openGraph: {
     type: "website",
     locale: "en_IN",
@@ -78,8 +81,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     name: "JanAdhikar",
     url: SITE_URL,
     logo: `${SITE_URL}/icon-512.png`,
+    founder: {
+      "@type": "Person",
+      name: "Ishuraj Gupta",
+      jobTitle: "Founder & Creator of JanAdhikar",
+    },
     description:
-      "Independent AI-powered citizen assistance platform helping Indian citizens understand public services, welfare schemes, and official resolution channels.",
+      "Independent AI-powered citizen assistance platform founded by Ishuraj Gupta, helping Indian citizens understand public services, welfare schemes, and official resolution channels.",
   };
 
   const websiteJsonLd = {

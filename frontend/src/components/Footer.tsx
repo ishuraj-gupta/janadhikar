@@ -77,7 +77,10 @@ export function Footer() {
             <strong className="text-emerald-400">Independence Notice: </strong>
             {t.footer.disclaimer}
           </div>
-          <p className="text-xs text-slate-400">{t.footer.copyright}</p>
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 text-xs text-slate-400">
+            <p className="text-slate-300 font-medium">{t.footer.founderAttribution}</p>
+            <p>{t.footer.copyright}</p>
+          </div>
         </div>
       </div>
     </footer>
