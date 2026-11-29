@@ -129,7 +129,7 @@ export default function RegisterPage() {
       setStep("email_otp");
     } catch (err: any) {
       setError(err.message || "Unable to start registration.");
-      refreshCaptcha();
+      await refreshCaptcha();
     } finally {
       setLoading(false);
     }

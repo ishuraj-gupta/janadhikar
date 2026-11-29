@@ -96,7 +96,7 @@ function LoginContent() {
       });
     } catch (err: any) {
       setError(err.message || "Invalid credentials.");
-      refreshCaptcha();
+      await refreshCaptcha();
     } finally {
       setLoading(false);
     }
