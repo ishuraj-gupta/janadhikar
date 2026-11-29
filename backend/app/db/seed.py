@@ -105,8 +105,26 @@ def _utc_verified() -> datetime:
     return datetime(2026, 11, 28, 0, 0, 0, tzinfo=timezone.utc)
 
 
+def _sync_verified_state_portal_urls(db: Session) -> None:
+    """Repair retired .gov.in/.nic.in URLs on existing databases without overwriting custom edits."""
+    replacements = {
+        "AP": ("grievance_portal_url", "https://spandana.ap.gov.in", "https://meekosam.ap.gov.in"),
+        "AN": ("official_portal_url", "https://www.andaman.gov.in", "https://andamannicobar.gov.in"),
+        "JK": ("grievance_portal_url", "https://jkigms.jk.gov.in", "https://samadhan.jk.gov.in"),
+    }
+    changed = False
+    for code, (field, old_url, new_url) in replacements.items():
+        st = db.query(State).filter(State.code == code).first()
+        if st and getattr(st, field) == old_url:
+            setattr(st, field, new_url)
+            changed = True
+    if changed:
+        db.commit()
+
+
 def seed_all(db: Session) -> None:
     if db.query(State).count() > 0:
+        _sync_verified_state_portal_urls(db)
         return
 
     now = _utc_verified()

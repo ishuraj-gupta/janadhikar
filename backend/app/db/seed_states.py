@@ -2,7 +2,7 @@
 
 STATES_AND_UTS = [
     # 28 States
-    ("AP", "Andhra Pradesh", "आंध्र प्रदेश", "state", "Amaravati", "https://www.ap.gov.in", "https://spandana.ap.gov.in", "state_portal_linked", ["Visakhapatnam", "Vijayawada (NTR)", "Guntur", "Tirupati", "Kurnool"]),
+    ("AP", "Andhra Pradesh", "आंध्र प्रदेश", "state", "Amaravati", "https://www.ap.gov.in", "https://meekosam.ap.gov.in", "state_portal_linked", ["Visakhapatnam", "Vijayawada (NTR)", "Guntur", "Tirupati", "Kurnool"]),
     ("AR", "Arunachal Pradesh", "अरुणाचल प्रदेश", "state", "Itanagar", "https://arunachalpradesh.gov.in", "https://pgportal.gov.in", "national_baseline_verified", ["Itanagar Capital Complex", "Tawang", "Papum Pare", "West Siang"]),
     ("AS", "Assam", "असम", "state", "Dispur", "https://assam.gov.in", "https://pgportal.gov.in", "state_portal_linked", ["Kamrup Metropolitan", "Dibrugarh", "Jorhat", "Cachar", "Nagaon"]),
     ("BR", "Bihar", "बिहार", "state", "Patna", "https://state.bihar.gov.in", "https://lokshikayat.bihar.gov.in", "state_portal_verified", ["Patna", "Gaya", "Muzaffarpur", "Bhagalpur", "Darbhanga", "Nalanda"]),
@@ -31,11 +31,11 @@ STATES_AND_UTS = [
     ("UK", "Uttarakhand", "उत्तराखंड", "state", "Dehradun", "https://uk.gov.in", "https://cmhelpline.uk.gov.in", "state_portal_verified", ["Dehradun", "Haridwar", "Nainital", "Udham Singh Nagar"]),
     ("WB", "West Bengal", "पश्चिम बंगाल", "state", "Kolkata", "https://wb.gov.in", "https://pgportal.gov.in", "state_portal_linked", ["Kolkata", "Howrah", "North 24 Parganas", "Darjeeling", "Paschim Bardhaman"]),
     # 8 Union Territories
-    ("AN", "Andaman and Nicobar Islands", "अंडमान और निकोबार द्वीप समूह", "union_territory", "Sri Vijaya Puram (Port Blair)", "https://www.andaman.gov.in", "https://pgportal.gov.in", "national_baseline_verified", ["South Andaman", "North and Middle Andaman", "Nicobar"]),
+    ("AN", "Andaman and Nicobar Islands", "अंडमान और निकोबार द्वीप समूह", "union_territory", "Sri Vijaya Puram (Port Blair)", "https://andamannicobar.gov.in", "https://pgportal.gov.in", "national_baseline_verified", ["South Andaman", "North and Middle Andaman", "Nicobar"]),
     ("CH", "Chandigarh", "चंडीगढ़", "union_territory", "Chandigarh", "https://chandigarh.gov.in", "https://pgportal.gov.in", "state_portal_linked", ["Chandigarh"]),
     ("DN", "Dadra and Nagar Haveli and Daman and Diu", "दादरा और नगर हवेली और दमन और दीव", "union_territory", "Daman", "https://ddd.gov.in", "https://pgportal.gov.in", "national_baseline_verified", ["Daman", "Diu", "Dadra and Nagar Haveli"]),
     ("DL", "Delhi (NCT)", "दिल्ली (राष्ट्रीय राजधानी क्षेत्र)", "union_territory", "New Delhi", "https://delhi.gov.in", "https://pgms.delhi.gov.in", "state_portal_verified", ["Central Delhi", "New Delhi", "South Delhi", "North Delhi", "East Delhi", "West Delhi"]),
-    ("JK", "Jammu and Kashmir", "जम्मू और कश्मीर", "union_territory", "Srinagar / Jammu", "https://jk.gov.in", "https://jkigms.jk.gov.in", "state_portal_linked", ["Srinagar", "Jammu", "Anantnag", "Baramulla"]),
+    ("JK", "Jammu and Kashmir", "जम्मू और कश्मीर", "union_territory", "Srinagar / Jammu", "https://jk.gov.in", "https://samadhan.jk.gov.in", "state_portal_linked", ["Srinagar", "Jammu", "Anantnag", "Baramulla"]),
     ("LA", "Ladakh", "लद्दाख", "union_territory", "Leh", "https://ladakh.gov.in", "https://pgportal.gov.in", "national_baseline_verified", ["Leh", "Kargil"]),
     ("LD", "Lakshadweep", "लक्षद्वीप", "union_territory", "Kavaratti", "https://lakshadweep.gov.in", "https://pgportal.gov.in", "national_baseline_verified", ["Lakshadweep (Kavaratti)"]),
     ("PY", "Puducherry", "पुदुचेरी", "union_territory", "Puducherry", "https://www.py.gov.in", "https://pgportal.gov.in", "state_portal_linked", ["Puducherry", "Karaikal", "Mahe", "Yanam"]),
