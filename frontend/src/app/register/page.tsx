@@ -8,6 +8,7 @@ import { useApp } from "@/context/AppContext";
 import { JanAdhikarLogoMark } from "@/components/JanAdhikarLogo";
 import { apiFetch } from "@/lib/api";
 import { CountryPhoneInput } from "@/components/auth/CountryPhoneInput";
+import { CaptchaBox } from "@/components/auth/CaptchaBox";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { OtpVerificationCard } from "@/components/auth/OtpVerificationCard";
 import { PasswordInput, validatePasswordClient } from "@/components/auth/PasswordInput";
@@ -41,6 +42,25 @@ export default function RegisterPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
+  const [captchaToken, setCaptchaToken] = useState("");
+  const [captchaImage, setCaptchaImage] = useState("");
+  const [captchaAnswer, setCaptchaAnswer] = useState("");
+  const [captchaLoading, setCaptchaLoading] = useState(false);
+
+  const refreshCaptcha = async () => {
+    setCaptchaLoading(true);
+    try {
+      const cap = await apiFetch("/auth/captcha");
+      setCaptchaToken(cap.captcha_token || "");
+      setCaptchaImage(cap.image_data_url || "");
+      setCaptchaAnswer("");
+    } catch {
+      // ignore transient error
+    } finally {
+      setCaptchaLoading(false);
+    }
+  };
+
   useEffect(() => {
     apiFetch("/states").then((r) => setStates(r.items || [])).catch(() => {});
     apiFetch("/auth/google/config")
@@ -51,6 +71,7 @@ export default function RegisterPage() {
         })
       )
       .catch(() => {});
+    refreshCaptcha();
   }, []);
 
   const handleStartRegistration = async (e: React.FormEvent) => {
@@ -85,25 +106,15 @@ export default function RegisterPage() {
           preferred_language: lang,
           state_code: stateCode || null,
           dpdp_consent: consent,
+          captcha_token: captchaToken,
+          captcha_answer: captchaAnswer.trim(),
         }),
       });
       if (data.status === "account_activated") {
-        try {
-          const loginRes = await apiFetch("/auth/login/email", {
-            method: "POST",
-            body: JSON.stringify({
-              email: email.trim(),
-              password,
-              remember_me: false,
-            }),
-          });
-          if (loginRes?.status === "authenticated" && loginRes?.access_token) {
-            setAuthSession(loginRes.user, loginRes.access_token, loginRes.refresh_token);
-            router.push("/dashboard");
-            return;
-          }
-        } catch {
-          // Fall back to explicit activation confirmation screen if auto-login fails.
+        if (data.access_token && data.user) {
+          setAuthSession(data.user, data.access_token, data.refresh_token);
+          router.push("/dashboard");
+          return;
         }
         setDoneMsg(data.message || "Your account is active — please sign in.");
         setStep("done");
@@ -113,11 +124,12 @@ export default function RegisterPage() {
       setChallengeId(data.challenge_id);
       setMaskedEmail(data.masked_email);
       setMaskedPhone(data.masked_phone);
-      setExpiresIn(data.expires_in || 300);
+      setExpiresIn(data.expires_in || 600);
       setResendCooldown(data.resend_cooldown || 60);
       setStep("email_otp");
     } catch (err: any) {
       setError(err.message || "Unable to start registration.");
+      refreshCaptcha();
     } finally {
       setLoading(false);
     }
@@ -304,6 +316,15 @@ export default function RegisterPage() {
                   ))}
                 </select>
               </div>
+
+              <CaptchaBox
+                id="reg-captcha"
+                imageUrl={captchaImage}
+                answer={captchaAnswer}
+                onAnswerChange={setCaptchaAnswer}
+                onRefresh={refreshCaptcha}
+                loading={captchaLoading}
+              />
 
               <label className="flex items-start gap-2.5 text-xs text-ink bg-slate-50 p-3 rounded-xl border border-slate-200">
                 <input

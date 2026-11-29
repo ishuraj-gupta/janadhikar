@@ -135,6 +135,9 @@ def override_get_db():
 
 @pytest.fixture(autouse=True)
 def setup_module_and_overrides():
+    from app.core.config import get_settings
+
+    get_settings().captcha_enabled = False
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_notification_service] = lambda: _notifier
     app.dependency_overrides[get_google_oauth_service] = lambda: _google_svc

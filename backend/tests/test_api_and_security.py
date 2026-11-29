@@ -61,6 +61,9 @@ app.dependency_overrides[get_notification_service] = lambda: _test_notifier
 
 @pytest.fixture(scope="module", autouse=True)
 def setup_database():
+    from app.core.config import get_settings
+
+    get_settings().captcha_enabled = False
     Base.metadata.create_all(bind=engine)
     db = TestingSessionLocal()
     seed_all(db)

@@ -10,6 +10,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.captcha import generate_captcha_challenge, verify_captcha_challenge
 from app.core.database import get_db
 from app.core.google_oauth import (
     GoogleIdentity,
@@ -282,6 +283,14 @@ def _validate_password_credentials(
 # ==============================================================================
 
 
+@router.get(
+    "/captcha",
+    dependencies=[Depends(enforce_rate_limit("auth_captcha", 60))],
+)
+def get_auth_captcha():
+    return generate_captcha_challenge()
+
+
 @router.post(
     "/register/start",
     status_code=status.HTTP_201_CREATED,
@@ -290,9 +299,11 @@ def _validate_password_credentials(
 def register_start(
     payload: RegisterStartRequest,
     request: Request,
+    response: Response,
     db: Session = Depends(get_db),
     notifier: NotificationBackend = Depends(get_notification_service),
 ):
+    verify_captcha_challenge(payload.captcha_token, payload.captcha_answer)
     if not payload.dpdp_consent:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -411,14 +422,26 @@ def register_start(
             )
         )
         db.commit()
+        tok = _create_authenticated_session(
+            db,
+            user=user,
+            remember_me=False,
+            auth_method="password",
+            request=request,
+            response=response,
+        )
         return {
             "status": "account_activated",
             "email_verified": False,
             "phone_verified": False,
-            "message": "Account created! You can sign in now with your email or mobile number and password.",
+            "message": "Account created! You are now signed in to JanAdhikar.",
+            "access_token": tok.access_token,
+            "refresh_token": tok.refresh_token,
+            "csrf_token": tok.csrf_token,
+            "user": tok.user,
         }
 
-    flow_token = create_flow_token("register", str(user.id), ttl_minutes=20)
+    flow_token = create_flow_token("register", str(user.id), ttl_minutes=25)
     challenge = issue_otp_challenge(
         db,
         user_id=user.id,
@@ -619,6 +642,7 @@ def login_email_start(
     db: Session = Depends(get_db),
     notifier: NotificationBackend = Depends(get_notification_service),
 ):
+    verify_captcha_challenge(payload.captcha_token, payload.captcha_answer)
     email = payload.email.lower().strip()
     check_rate_limit_key("auth_login_account", email, 10)
     user = db.query(User).filter(User.email == email).first()
@@ -686,6 +710,7 @@ def login_phone_start(
     db: Session = Depends(get_db),
     notifier: NotificationBackend = Depends(get_notification_service),
 ):
+    verify_captcha_challenge(payload.captcha_token, payload.captcha_answer)
     phone_e164 = normalize_phone_e164(payload.country_code, payload.phone_number)
     check_rate_limit_key("auth_login_account", phone_e164, 10)
     user = db.query(User).filter(User.phone_number == phone_e164).first()

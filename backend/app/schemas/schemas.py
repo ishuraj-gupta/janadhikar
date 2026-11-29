@@ -16,6 +16,8 @@ class RegisterStartRequest(BaseModel):
     preferred_language: str = Field(default="en", pattern="^(en|hi)$")
     state_code: Optional[str] = Field(default=None, max_length=10)
     dpdp_consent: bool = True
+    captcha_token: Optional[str] = Field(default=None, max_length=2048)
+    captcha_answer: Optional[str] = Field(default=None, max_length=32)
 
 
 class OTPVerifyRequest(BaseModel):
@@ -34,6 +36,8 @@ class EmailLoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=1, max_length=128)
     remember_me: bool = False
+    captcha_token: Optional[str] = Field(default=None, max_length=2048)
+    captcha_answer: Optional[str] = Field(default=None, max_length=32)
 
 
 class PhoneLoginRequest(BaseModel):
@@ -41,6 +45,8 @@ class PhoneLoginRequest(BaseModel):
     phone_number: str = Field(min_length=6, max_length=20)
     password: str = Field(min_length=1, max_length=128)
     remember_me: bool = False
+    captcha_token: Optional[str] = Field(default=None, max_length=2048)
+    captcha_answer: Optional[str] = Field(default=None, max_length=32)
 
 
 class GoogleIdTokenRequest(BaseModel):

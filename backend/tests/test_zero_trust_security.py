@@ -56,10 +56,20 @@ def override_get_db():
         db.close()
 
 
+@pytest.fixture(autouse=True)
+def _disable_captcha_unless_explicit():
+    from app.core.config import get_settings
+
+    get_settings().captcha_enabled = False
+    yield
+
+
 @pytest.fixture(scope="module", autouse=True)
 def setup_module():
+    from app.core.config import get_settings
     from app.core.rate_limit import _memory_buckets
 
+    get_settings().captcha_enabled = False
     _memory_buckets.clear()
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_notification_service] = lambda: _notifier
@@ -800,3 +810,113 @@ def test_soft_gate_anonymous_ai_and_draft_quotas_enforced_on_backend():
     auth_draft = anon_client.post("/api/v1/ai/draft", json=draft_payload, headers=tok_headers)
     assert auth_draft.status_code == 200, auth_draft.text
     assert auth_draft.json()["free_preview_limit"] is None
+
+
+def test_captcha_required_single_use_and_10min_otp_expiry():
+    from app.core.config import get_settings
+    from app.core.captcha import generate_captcha_challenge
+    from app.core.rate_limit import _memory_buckets
+
+    _memory_buckets.clear()
+    settings = get_settings()
+    prev_captcha = settings.captcha_enabled
+    settings.captcha_enabled = True
+    c = TestClient(app)
+    try:
+        # 1. Endpoint serves valid base64 SVG challenge
+        cap_res = c.get("/api/v1/auth/captcha")
+        assert cap_res.status_code == 200
+        assert cap_res.json()["image_data_url"].startswith("data:image/svg+xml;base64,")
+        assert cap_res.json()["expires_in"] == 300
+
+        # 2. Register & login without CAPTCHA are rejected with 400
+        no_cap_reg = c.post(
+            "/api/v1/auth/register/start",
+            json={
+                "full_name": "Captcha Test User",
+                "email": "captcha.user@example.org",
+                "country_code": "+91",
+                "phone_number": "9844445555",
+                "password": "C4ptcha!Pass#2026",
+                "confirm_password": "C4ptcha!Pass#2026",
+                "dpdp_consent": True,
+            },
+        )
+        assert no_cap_reg.status_code == 400
+
+        no_cap_login = c.post(
+            "/api/v1/auth/login/email",
+            json={"email": "captcha.user@example.org", "password": "C4ptcha!Pass#2026"},
+        )
+        assert no_cap_login.status_code == 400
+
+        no_cap_phone = c.post(
+            "/api/v1/auth/login/phone",
+            json={"country_code": "+91", "phone_number": "9844445555", "password": "C4ptcha!Pass#2026"},
+        )
+        assert no_cap_phone.status_code == 400
+
+        # 3. Wrong CAPTCHA answer is rejected with 400 AND consumes token (single-use)
+        wrong_cap = c.post(
+            "/api/v1/auth/login/email",
+            json={
+                "email": "captcha.user@example.org",
+                "password": "C4ptcha!Pass#2026",
+                "captcha_token": cap_res.json()["captcha_token"],
+                "captcha_answer": "WRONG",
+            },
+        )
+        assert wrong_cap.status_code == 400
+
+        # 4. Valid CAPTCHA token from backend succeeds on register_start and sets 10-min (600s) OTP expiry
+        import base64, re
+        from app.core import captcha as captcha_mod
+
+        known_code = "K7M2P"
+        orig_choice = captcha_mod.secrets.choice
+        idx = 0
+
+        def _fake_choice(seq):
+            nonlocal idx
+            if isinstance(seq, str) and seq == captcha_mod._CAPTCHA_ALPHABET:
+                ch = known_code[idx % len(known_code)]
+                idx += 1
+                return ch
+            return orig_choice(seq)
+
+        captcha_mod.secrets.choice = _fake_choice
+        try:
+            real_cap = generate_captcha_challenge()
+        finally:
+            captcha_mod.secrets.choice = orig_choice
+
+        ok_reg = c.post(
+            "/api/v1/auth/register/start",
+            json={
+                "full_name": "Captcha Verified User",
+                "email": "captcha.ok@example.org",
+                "country_code": "+91",
+                "phone_number": "9844446666",
+                "password": "C4ptcha!Pass#2026",
+                "confirm_password": "C4ptcha!Pass#2026",
+                "dpdp_consent": True,
+                "captcha_token": real_cap["captcha_token"],
+                "captcha_answer": known_code.lower(),
+            },
+        )
+        assert ok_reg.status_code == 201, ok_reg.text
+        assert ok_reg.json()["expires_in"] == 600
+
+        # 5. Replaying the same solved CAPTCHA token is blocked (single-use)
+        replay = c.post(
+            "/api/v1/auth/login/email",
+            json={
+                "email": "captcha.ok@example.org",
+                "password": "C4ptcha!Pass#2026",
+                "captcha_token": real_cap["captcha_token"],
+                "captcha_answer": known_code,
+            },
+        )
+        assert replay.status_code == 400
+    finally:
+        settings.captcha_enabled = prev_captcha

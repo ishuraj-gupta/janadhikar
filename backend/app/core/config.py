@@ -39,9 +39,10 @@ class Settings(BaseSettings):
     refresh_token_expire_days: int = 7
     remember_me_refresh_days: int = 30
     recent_auth_window_minutes: int = 15
-    otp_expiry_seconds: int = 300
+    otp_expiry_seconds: int = 600
     otp_resend_cooldown_seconds: int = 60
     otp_max_attempts: int = 5
+    captcha_enabled: bool = Field(default=True)
     max_failed_login_attempts: int = 5
     lockout_minutes: int = 15
     anon_ai_free_limit: int = 3

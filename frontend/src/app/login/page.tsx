@@ -8,6 +8,7 @@ import { useApp } from "@/context/AppContext";
 import { JanAdhikarLogoMark } from "@/components/JanAdhikarLogo";
 import { apiFetch } from "@/lib/api";
 import { CountryPhoneInput } from "@/components/auth/CountryPhoneInput";
+import { CaptchaBox } from "@/components/auth/CaptchaBox";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { OtpVerificationCard } from "@/components/auth/OtpVerificationCard";
 import { PasswordInput } from "@/components/auth/PasswordInput";
@@ -39,6 +40,24 @@ function LoginContent() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [authCaps, setAuthCaps] = useState<{ email_otp_enabled: boolean; sms_otp_enabled: boolean } | null>(null);
+  const [captchaToken, setCaptchaToken] = useState("");
+  const [captchaImage, setCaptchaImage] = useState("");
+  const [captchaAnswer, setCaptchaAnswer] = useState("");
+  const [captchaLoading, setCaptchaLoading] = useState(false);
+
+  const refreshCaptcha = async () => {
+    setCaptchaLoading(true);
+    try {
+      const cap = await apiFetch("/auth/captcha");
+      setCaptchaToken(cap.captcha_token || "");
+      setCaptchaImage(cap.image_data_url || "");
+      setCaptchaAnswer("");
+    } catch {
+      // ignore transient error
+    } finally {
+      setCaptchaLoading(false);
+    }
+  };
 
   useEffect(() => {
     apiFetch("/auth/google/config")
@@ -49,6 +68,7 @@ function LoginContent() {
         })
       )
       .catch(() => {});
+    refreshCaptcha();
   }, []);
 
   const justRegistered = searchParams.get("registered") === "1";
@@ -62,8 +82,21 @@ function LoginContent() {
       const endpoint = mode === "email" ? "/auth/login/email" : "/auth/login/phone";
       const payload =
         mode === "email"
-          ? { email: email.trim(), password, remember_me: rememberMe }
-          : { country_code: countryCode, phone_number: phoneNumber.trim(), password, remember_me: rememberMe };
+          ? {
+              email: email.trim(),
+              password,
+              remember_me: rememberMe,
+              captcha_token: captchaToken,
+              captcha_answer: captchaAnswer.trim(),
+            }
+          : {
+              country_code: countryCode,
+              phone_number: phoneNumber.trim(),
+              password,
+              remember_me: rememberMe,
+              captcha_token: captchaToken,
+              captcha_answer: captchaAnswer.trim(),
+            };
 
       const data = await apiFetch(endpoint, {
         method: "POST",
@@ -91,6 +124,7 @@ function LoginContent() {
       });
     } catch (err: any) {
       setError(err.message || "Invalid credentials.");
+      refreshCaptcha();
     } finally {
       setLoading(false);
     }
@@ -224,6 +258,15 @@ function LoginContent() {
                   Forgot Password?
                 </Link>
               </div>
+
+              <CaptchaBox
+                id="login-captcha"
+                imageUrl={captchaImage}
+                answer={captchaAnswer}
+                onAnswerChange={setCaptchaAnswer}
+                onRefresh={refreshCaptcha}
+                loading={captchaLoading}
+              />
 
               {error && (
                 <div role="alert" className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
