@@ -49,11 +49,12 @@ export default function RegisterPage() {
 
   const refreshCaptcha = async () => {
     setCaptchaLoading(true);
+    setCaptchaToken("");
+    setCaptchaAnswer("");
     try {
       const cap = await apiFetch("/auth/captcha");
       setCaptchaToken(cap.captcha_token || "");
       setCaptchaImage(cap.image_data_url || "");
-      setCaptchaAnswer("");
     } catch {
       // ignore transient error
     } finally {
@@ -96,6 +97,7 @@ export default function RegisterPage() {
     try {
       const data = await apiFetch("/auth/register/start", {
         method: "POST",
+        maxRetries: 0,
         body: JSON.stringify({
           full_name: fullName.trim(),
           email: email.trim(),

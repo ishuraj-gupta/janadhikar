@@ -40,11 +40,12 @@ function LoginContent() {
 
   const refreshCaptcha = async () => {
     setCaptchaLoading(true);
+    setCaptchaToken("");
+    setCaptchaAnswer("");
     try {
       const cap = await apiFetch("/auth/captcha");
       setCaptchaToken(cap.captcha_token || "");
       setCaptchaImage(cap.image_data_url || "");
-      setCaptchaAnswer("");
     } catch {
       // ignore transient error
     } finally {
@@ -66,6 +67,7 @@ function LoginContent() {
     try {
       const data = await apiFetch("/auth/login/email", {
         method: "POST",
+        maxRetries: 0,
         body: JSON.stringify({
           email: email.trim(),
           password,
