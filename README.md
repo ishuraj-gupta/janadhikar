@@ -1,6 +1,9 @@
 # JANADHIKAR — Your Rights. Your Solutions.
 
-> **Independent Citizen Assistance Platform for India**
+**Live Platform:** [https://janadhikar-web.onrender.com](https://janadhikar-web.onrender.com)  
+**Founded & Created by:** **Ishuraj Gupta**
+
+> **Independent Citizen Assistance Platform for India**  
 > *Note: JanAdhikar is an independent social-impact technology platform and is NOT an official government website or department.*
 
 JanAdhikar helps Indian citizens across all **28 States and 8 Union Territories** understand public service problems, discover verified Central and State government schemes, diagnose delayed or rejected applications, and prepare bilingual (English & Hindi) formal letters and applications.
