@@ -61,8 +61,8 @@ export function CaptchaBox({
           spellCheck={false}
           value={answer}
           onChange={(e) => onAnswerChange(e.target.value.toUpperCase())}
-          placeholder="Type the 5-character code"
-          className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-mono tracking-widest uppercase focus:outline-none focus:ring-2 focus:ring-primary"
+          placeholder="Enter code"
+          className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-mono tracking-widest uppercase placeholder:tracking-normal placeholder:normal-case placeholder:font-sans focus:outline-none focus:ring-2 focus:ring-primary"
         />
       </div>
     </div>

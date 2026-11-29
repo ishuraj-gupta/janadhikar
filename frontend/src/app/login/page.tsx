@@ -3,27 +3,21 @@
 import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Loader2, Mail, Smartphone } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { JanAdhikarLogoMark } from "@/components/JanAdhikarLogo";
 import { apiFetch } from "@/lib/api";
-import { CountryPhoneInput } from "@/components/auth/CountryPhoneInput";
 import { CaptchaBox } from "@/components/auth/CaptchaBox";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { OtpVerificationCard } from "@/components/auth/OtpVerificationCard";
 import { PasswordInput } from "@/components/auth/PasswordInput";
-
-type LoginMode = "email" | "phone";
 
 function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { setAuthSession } = useApp();
 
-  const [mode, setMode] = useState<LoginMode>("email");
   const [email, setEmail] = useState("");
-  const [countryCode, setCountryCode] = useState("+91");
-  const [phoneNumber, setPhoneNumber] = useState("");
   const [password, setPassword] = useState("");
   const [rememberMe, setRememberMe] = useState(false);
 
@@ -79,28 +73,15 @@ function LoginContent() {
     setError("");
     setLoading(true);
     try {
-      const endpoint = mode === "email" ? "/auth/login/email" : "/auth/login/phone";
-      const payload =
-        mode === "email"
-          ? {
-              email: email.trim(),
-              password,
-              remember_me: rememberMe,
-              captcha_token: captchaToken,
-              captcha_answer: captchaAnswer.trim(),
-            }
-          : {
-              country_code: countryCode,
-              phone_number: phoneNumber.trim(),
-              password,
-              remember_me: rememberMe,
-              captcha_token: captchaToken,
-              captcha_answer: captchaAnswer.trim(),
-            };
-
-      const data = await apiFetch(endpoint, {
+      const data = await apiFetch("/auth/login/email", {
         method: "POST",
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          email: email.trim(),
+          password,
+          remember_me: rememberMe,
+          captcha_token: captchaToken,
+          captcha_answer: captchaAnswer.trim(),
+        }),
       });
 
       if (data.status === "authenticated") {
@@ -156,15 +137,15 @@ function LoginContent() {
           <JanAdhikarLogoMark size={44} className="mx-auto drop-shadow-sm" />
           <h1 className="text-2xl font-bold text-secondary">Sign In to JanAdhikar</h1>
           <p className="text-xs text-muted">
-            {authCaps && !authCaps.email_otp_enabled && !authCaps.sms_otp_enabled
-              ? "Sign in with your Email or Mobile Number & Password, or Continue with Google."
-              : "Two-factor verification enabled via Email OTP, Mobile SMS OTP, or verified Google Sign-In."}
+            {authCaps && !authCaps.email_otp_enabled
+              ? "Sign in with your Email & Password, or Continue with Google."
+              : "Two-factor verification enabled via Email OTP or verified Google Sign-In."}
           </p>
         </div>
 
         {justRegistered && (
           <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
-            Account verified & activated! Sign in below using your registered email or mobile number.
+            Account verified & activated! Sign in below using your registered email address.
           </div>
         )}
         {justReset && (
@@ -175,65 +156,22 @@ function LoginContent() {
 
         {!otpStep ? (
           <div className="space-y-4">
-            {/* Login Method Tabs */}
-            <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl" role="tablist">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === "email"}
-                onClick={() => {
-                  setMode("email");
-                  setError("");
-                }}
-                className={`py-2 px-3 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition ${
-                  mode === "email" ? "bg-white text-secondary shadow-sm" : "text-muted hover:text-secondary"
-                }`}
-              >
-                <Mail className="w-3.5 h-3.5" /> Email & Password
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === "phone"}
-                onClick={() => {
-                  setMode("phone");
-                  setError("");
-                }}
-                className={`py-2 px-3 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition ${
-                  mode === "phone" ? "bg-white text-secondary shadow-sm" : "text-muted hover:text-secondary"
-                }`}
-              >
-                <Smartphone className="w-3.5 h-3.5" /> Phone & Password
-              </button>
-            </div>
-
             <form onSubmit={handlePasswordSubmit} className="space-y-4">
-              {mode === "email" ? (
-                <div>
-                  <label htmlFor="login-email" className="block text-xs font-semibold text-secondary mb-1">
-                    Registered Email Address *
-                  </label>
-                  <input
-                    id="login-email"
-                    type="email"
-                    required
-                    autoComplete="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="you@example.com"
-                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-                  />
-                </div>
-              ) : (
-                <CountryPhoneInput
-                  id="login-phone"
-                  label="Registered Mobile Number"
-                  countryCode={countryCode}
-                  onCountryCodeChange={setCountryCode}
-                  phoneNumber={phoneNumber}
-                  onPhoneNumberChange={setPhoneNumber}
+              <div>
+                <label htmlFor="login-email" className="block text-xs font-semibold text-secondary mb-1">
+                  Registered Email Address *
+                </label>
+                <input
+                  id="login-email"
+                  type="email"
+                  required
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
                 />
-              )}
+              </div>
 
               <PasswordInput
                 id="login-password"
