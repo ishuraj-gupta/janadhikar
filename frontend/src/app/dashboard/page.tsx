@@ -106,56 +106,89 @@ export default function UserDashboardPage() {
   const createCase = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!caseTitle.trim()) return;
-    await apiFetch("/cases", {
-      method: "POST",
-      token: accessToken,
-      body: JSON.stringify({ title: caseTitle, summary: caseSummary }),
-    });
-    setCaseTitle("");
-    setCaseSummary("");
-    loadDashboard();
+    setErrMsg("");
+    setMsg("");
+    try {
+      await apiFetch("/cases", {
+        method: "POST",
+        token: accessToken,
+        body: JSON.stringify({ title: caseTitle, summary: caseSummary }),
+      });
+      setCaseTitle("");
+      setCaseSummary("");
+      setMsg("Case created and saved.");
+      loadDashboard();
+    } catch (err: any) {
+      setErrMsg(err.message || "Unable to create case.");
+    }
   };
 
   const updateCaseStatus = async (id: string, status: string) => {
-    await apiFetch(`/cases/${id}`, {
-      method: "PATCH",
-      token: accessToken,
-      body: JSON.stringify({ status }),
-    });
-    loadDashboard();
+    setErrMsg("");
+    try {
+      await apiFetch(`/cases/${id}`, {
+        method: "PATCH",
+        token: accessToken,
+        body: JSON.stringify({ status }),
+      });
+      loadDashboard();
+    } catch (err: any) {
+      setErrMsg(err.message || "Unable to update case status.");
+    }
   };
 
   const deleteCase = async (id: string) => {
-    await apiFetch(`/cases/${id}`, { method: "DELETE", token: accessToken });
-    loadDashboard();
+    setErrMsg("");
+    try {
+      await apiFetch(`/cases/${id}`, { method: "DELETE", token: accessToken });
+      loadDashboard();
+    } catch (err: any) {
+      setErrMsg(err.message || "Unable to delete case.");
+    }
   };
 
   const exportData = async () => {
-    const exported = await apiFetch("/users/me/export", { token: accessToken });
-    const blob = new Blob([JSON.stringify(exported, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "janadhikar-my-data.json";
-    a.click();
-    URL.revokeObjectURL(url);
+    setErrMsg("");
+    try {
+      const exported = await apiFetch("/users/me/export", { token: accessToken });
+      const blob = new Blob([JSON.stringify(exported, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "janadhikar-my-data.json";
+      a.click();
+      URL.revokeObjectURL(url);
+      setMsg("Your data export download has started.");
+    } catch (err: any) {
+      setErrMsg(err.message || "Unable to export account data.");
+    }
   };
 
   const deleteAccount = async () => {
     if (!confirm("Permanently erase your JanAdhikar account and all saved cases/history?")) return;
-    await apiFetch("/users/me", { method: "DELETE", token: accessToken });
-    await logout();
-    router.push("/");
+    setErrMsg("");
+    try {
+      await apiFetch("/users/me", { method: "DELETE", token: accessToken });
+      await logout();
+      router.push("/");
+    } catch (err: any) {
+      setErrMsg(err.message || "Unable to delete account.");
+    }
   };
 
   const saveLanguagePref = async (newLang: "en" | "hi") => {
+    setErrMsg("");
     setLang(newLang);
-    await apiFetch("/users/me/preferences", {
-      method: "PATCH",
-      token: accessToken,
-      body: JSON.stringify({ preferred_language: newLang }),
-    });
-    setMsg("Language preference saved.");
+    try {
+      await apiFetch("/users/me/preferences", {
+        method: "PATCH",
+        token: accessToken,
+        body: JSON.stringify({ preferred_language: newLang }),
+      });
+      setMsg("Language preference saved.");
+    } catch (err: any) {
+      setErrMsg(err.message || "Unable to save language preference.");
+    }
   };
 
   const ensureRecentAuthIfPasswordEntered = async () => {

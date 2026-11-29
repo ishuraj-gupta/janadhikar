@@ -11,6 +11,8 @@ from app.core.database import get_db
 from app.core.notifications import (
     NotificationBackend,
     get_notification_service,
+    is_email_otp_configured,
+    is_sms_otp_configured,
     mask_email,
     mask_phone,
 )
@@ -300,6 +302,11 @@ def request_email_change(
     db: Session = Depends(get_db),
     notifier: NotificationBackend = Depends(get_notification_service),
 ):
+    if not is_email_otp_configured(notifier):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Email verification codes are not active yet because email delivery is not configured.",
+        )
     new_email = payload.new_email.lower().strip()
     if new_email == user.email:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="New email must differ from current email.")
@@ -391,6 +398,11 @@ def request_phone_change(
     db: Session = Depends(get_db),
     notifier: NotificationBackend = Depends(get_notification_service),
 ):
+    if not is_sms_otp_configured(notifier):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Mobile SMS verification codes are not active yet because SMS delivery is not configured.",
+        )
     new_phone = normalize_phone_e164(payload.country_code, payload.phone_number)
     if new_phone == user.phone_number:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="New mobile number must differ from current number.")
