@@ -61,9 +61,6 @@ export function CountryPhoneInput({
           className="flex-1 min-w-0 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
         />
       </div>
-      {countryCode === "+91" && (
-        <p className="text-[11px] text-muted mt-1">10-digit Indian mobile number for SMS OTP verification.</p>
-      )}
     </div>
   );
 }
