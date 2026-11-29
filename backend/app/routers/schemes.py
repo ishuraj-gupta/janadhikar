@@ -134,6 +134,10 @@ def list_schemes(
 
 @router.get("/{id_or_slug}")
 def get_scheme_detail(id_or_slug: str, db: Session = Depends(get_db)):
+    cache_key = f"scheme_detail:{id_or_slug}"
+    cached = cache_get(cache_key)
+    if cached:
+        return json.loads(cached)
     scheme = _find_scheme(db, id_or_slug)
     version = (
         db.query(SchemeVersion)
@@ -184,6 +188,7 @@ def get_scheme_detail(id_or_slug: str, db: Session = Depends(get_db)):
             ],
         }
     )
+    cache_set(cache_key, json.dumps(base), ttl_seconds=180)
     return base
 
 

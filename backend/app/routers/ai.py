@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone
 import re
+import threading
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -50,6 +51,7 @@ from app.schemas.schemas import (
 
 router = APIRouter(prefix="/ai", tags=["AI Assistant"])
 settings = get_settings()
+_AI_CONCURRENCY_GUARD = threading.BoundedSemaphore(32)
 
 
 @router.post(
@@ -113,12 +115,21 @@ def ai_chat(
                 headers={"X-Auth-Required": "true"},
             )
 
-    rag = run_rag_pipeline(
-        db=db,
-        query=payload.query,
-        preferred_language=payload.language,
-        state_code=payload.state_code,
-    )
+    if not _AI_CONCURRENCY_GUARD.acquire(blocking=False):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="AI Citizen Assistant is experiencing high traffic. Please retry in a few seconds.",
+            headers={"Retry-After": "5"},
+        )
+    try:
+        rag = run_rag_pipeline(
+            db=db,
+            query=payload.query,
+            preferred_language=payload.language,
+            state_code=payload.state_code,
+        )
+    finally:
+        _AI_CONCURRENCY_GUARD.release()
 
     if not rag.safety_blocked:
         db.add(

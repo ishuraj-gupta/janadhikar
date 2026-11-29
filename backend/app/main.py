@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 import logging
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 
 from app.core.config import get_settings
@@ -41,6 +42,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.add_middleware(GZipMiddleware, minimum_size=2048)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
@@ -85,6 +87,17 @@ async def security_headers_middleware(request: Request, call_next):
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
         response.headers["Pragma"] = "no-cache"
         response.headers["Vary"] = "Cookie, Authorization"
+    elif request.method == "GET" and path.startswith(
+        (
+            f"{settings.api_v1_prefix}/states",
+            f"{settings.api_v1_prefix}/schemes",
+            f"{settings.api_v1_prefix}/problems",
+            f"{settings.api_v1_prefix}/categories",
+            f"{settings.api_v1_prefix}/sources",
+            f"{settings.api_v1_prefix}/templates",
+        )
+    ):
+        response.headers["Cache-Control"] = "public, max-age=60, stale-while-revalidate=300"
     return response
 
 

@@ -54,10 +54,15 @@ def list_states(db: Session = Depends(get_db)):
 
 @router.get("/states/{code}")
 def get_state_detail(code: str, db: Session = Depends(get_db)):
-    s = db.query(State).filter(State.code == code.upper()).first()
+    norm_code = code.upper()
+    cache_key = f"state:{norm_code}"
+    cached = cache_get(cache_key)
+    if cached:
+        return json.loads(cached)
+    s = db.query(State).filter(State.code == norm_code).first()
     if not s:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="State or Union Territory not found.")
-    return {
+    data = {
         "id": str(s.id),
         "code": s.code,
         "name_en": s.name_en,
@@ -79,12 +84,17 @@ def get_state_detail(code: str, db: Session = Depends(get_db)):
             for d in sorted(s.districts, key=lambda x: x.name_en)
         ],
     }
+    cache_set(cache_key, json.dumps(data), ttl_seconds=300)
+    return data
 
 
 @router.get("/categories")
 def list_categories(db: Session = Depends(get_db)):
+    cached = cache_get("categories:all")
+    if cached:
+        return json.loads(cached)
     rows = db.query(Category).order_by(Category.sort_order.asc()).all()
-    return {
+    data = {
         "items": [
             {
                 "id": str(c.id),
@@ -98,10 +108,15 @@ def list_categories(db: Session = Depends(get_db)):
             for c in rows
         ]
     }
+    cache_set("categories:all", json.dumps(data), ttl_seconds=300)
+    return data
 
 
 @router.get("/sources")
 def list_sources(db: Session = Depends(get_db)):
+    cached = cache_get("sources:all")
+    if cached:
+        return json.loads(cached)
     sources = db.query(OfficialSource).order_by(OfficialSource.publisher_name.asc()).all()
     articles = (
         db.query(KnowledgeArticle)
@@ -109,7 +124,7 @@ def list_sources(db: Session = Depends(get_db)):
         .order_by(KnowledgeArticle.verified_at.desc())
         .all()
     )
-    return {
+    data = {
         "sources": [
             {
                 "id": str(s.id),
@@ -136,12 +151,17 @@ def list_sources(db: Session = Depends(get_db)):
             for a in articles
         ],
     }
+    cache_set("sources:all", json.dumps(data), ttl_seconds=300)
+    return data
 
 
 @router.get("/problems")
 def list_problems(db: Session = Depends(get_db)):
+    cached = cache_get("problems:all")
+    if cached:
+        return json.loads(cached)
     rows = db.query(ProblemType).all()
-    return {
+    data = {
         "items": [
             {
                 "id": str(p.id),
@@ -157,14 +177,20 @@ def list_problems(db: Session = Depends(get_db)):
             for p in rows
         ]
     }
+    cache_set("problems:all", json.dumps(data), ttl_seconds=300)
+    return data
 
 
 @router.get("/problems/{slug}")
 def get_problem_detail(slug: str, db: Session = Depends(get_db)):
+    cache_key = f"problem:{slug}"
+    cached = cache_get(cache_key)
+    if cached:
+        return json.loads(cached)
     p = db.query(ProblemType).filter(ProblemType.slug == slug).first()
     if not p:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Problem workflow not found.")
-    return {
+    data = {
         "id": str(p.id),
         "slug": p.slug,
         "category_slug": p.category.slug,
@@ -184,10 +210,15 @@ def get_problem_detail(slug: str, db: Session = Depends(get_db)):
             for r in sorted(p.diagnostic_rules, key=lambda x: x.step_order)
         ],
     }
+    cache_set(cache_key, json.dumps(data), ttl_seconds=300)
+    return data
 
 
 @router.get("/templates")
 def list_templates(db: Session = Depends(get_db)):
+    cached = cache_get("templates:all")
+    if cached:
+        return json.loads(cached)
     rows = db.query(Template).filter(Template.is_active == True).all()  # noqa: E712
     items = []
     for t in rows:
@@ -211,7 +242,9 @@ def list_templates(db: Session = Depends(get_db)):
                 "last_verified_at": ver.last_verified_at.isoformat(),
             }
         )
-    return {"items": items}
+    data = {"items": items}
+    cache_set("templates:all", json.dumps(data), ttl_seconds=300)
+    return data
 
 
 @router.post(
