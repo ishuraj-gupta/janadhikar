@@ -69,17 +69,17 @@ export function Navbar() {
       </div>
 
       {/* Main Navigation Bar */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-        <Link href="/" className="flex items-center gap-2.5 group focus:outline-none focus:ring-2 focus:ring-primary rounded-lg p-1">
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2 sm:gap-4">
+        <Link href="/" className="flex items-center gap-2 sm:gap-2.5 min-w-0 group focus:outline-none focus:ring-2 focus:ring-primary rounded-lg p-1">
           <JanAdhikarLogoMark
-            size={38}
-            className="transition-transform duration-200 group-hover:scale-105 drop-shadow-sm"
+            size={36}
+            className="shrink-0 transition-transform duration-200 group-hover:scale-105 drop-shadow-sm"
           />
-          <div>
-            <span className="block font-bold text-lg tracking-tight text-secondary leading-none">
+          <div className="min-w-0">
+            <span className="block font-bold text-base sm:text-lg tracking-tight text-secondary leading-none truncate">
               {t.brand}
             </span>
-            <span className="block text-[11px] font-medium text-primary mt-0.5">{t.tagline}</span>
+            <span className="block text-[10px] sm:text-[11px] font-medium text-primary mt-0.5 truncate">{t.tagline}</span>
           </div>
         </Link>
 
@@ -141,15 +141,25 @@ export function Navbar() {
           )}
         </div>
 
-        <button
-          type="button"
-          className="lg:hidden p-2.5 rounded-lg border border-slate-200 text-secondary min-h-[44px] min-w-[44px] inline-flex items-center justify-center"
-          onClick={() => setMobileOpen(!mobileOpen)}
-          aria-expanded={mobileOpen}
-          aria-label="Toggle navigation menu"
-        >
-          {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-        </button>
+        <div className="lg:hidden flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {!user && (
+            <Link
+              href="/login"
+              className="inline-flex items-center justify-center px-2.5 sm:px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-primary text-white hover:bg-emerald-800 transition min-h-[38px] whitespace-nowrap shrink-0"
+            >
+              {t.nav.login}
+            </Link>
+          )}
+          <button
+            type="button"
+            className="p-2 rounded-lg border border-slate-200 text-secondary min-h-[40px] min-w-[40px] inline-flex items-center justify-center shrink-0"
+            onClick={() => setMobileOpen(!mobileOpen)}
+            aria-expanded={mobileOpen}
+            aria-label="Toggle navigation menu"
+          >
+            {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+        </div>
       </div>
 
       {/* Mobile Drawer */}
@@ -165,46 +175,36 @@ export function Navbar() {
               {item.label}
             </Link>
           ))}
-          <div className="pt-2 border-t border-slate-200 flex flex-wrap gap-2">
-            {user ? (
-              <>
-                <Link
-                  href="/dashboard"
-                  onClick={() => setMobileOpen(false)}
-                  className="flex-1 text-center px-3 py-2.5 rounded-lg border border-slate-300 font-medium text-sm"
-                >
-                  {t.nav.dashboard}
-                </Link>
-                {isAdmin && (
-                  <Link
-                    href="/admin"
-                    onClick={() => setMobileOpen(false)}
-                    className="flex-1 text-center px-3 py-2.5 rounded-lg bg-secondary text-white font-medium text-sm"
-                  >
-                    {t.nav.admin}
-                  </Link>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    logout();
-                    setMobileOpen(false);
-                  }}
-                  className="px-4 py-2.5 rounded-lg bg-red-50 text-red-700 font-medium text-sm"
-                >
-                  Sign out
-                </button>
-              </>
-            ) : (
+          {user && (
+            <div className="pt-2 border-t border-slate-200 flex flex-wrap gap-2">
               <Link
-                href="/login"
+                href="/dashboard"
                 onClick={() => setMobileOpen(false)}
-                className="w-full text-center px-4 py-2.5 rounded-lg bg-primary text-white font-semibold text-sm"
+                className="flex-1 text-center px-3 py-2.5 rounded-lg border border-slate-300 font-medium text-sm"
               >
-                {t.nav.login} (Optional)
+                {t.nav.dashboard}
               </Link>
-            )}
-          </div>
+              {isAdmin && (
+                <Link
+                  href="/admin"
+                  onClick={() => setMobileOpen(false)}
+                  className="flex-1 text-center px-3 py-2.5 rounded-lg bg-secondary text-white font-medium text-sm"
+                >
+                  {t.nav.admin}
+                </Link>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  logout();
+                  setMobileOpen(false);
+                }}
+                className="px-4 py-2.5 rounded-lg bg-red-50 text-red-700 font-medium text-sm"
+              >
+                Sign out
+              </button>
+            </div>
+          )}
         </div>
       )}
     </header>
