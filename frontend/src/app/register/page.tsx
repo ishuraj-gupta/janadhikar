@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { CheckCircle2, Loader2, ShieldCheck } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { apiFetch } from "@/lib/api";
@@ -13,8 +14,10 @@ import { PasswordInput, validatePasswordClient } from "@/components/auth/Passwor
 type RegStep = "form" | "email_otp" | "phone_otp" | "done";
 
 export default function RegisterPage() {
-  const { lang } = useApp();
+  const router = useRouter();
+  const { lang, setAuthSession } = useApp();
   const [step, setStep] = useState<RegStep>("form");
+  const [authCaps, setAuthCaps] = useState<{ email_otp_enabled: boolean; sms_otp_enabled: boolean } | null>(null);
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -39,6 +42,14 @@ export default function RegisterPage() {
 
   useEffect(() => {
     apiFetch("/states").then((r) => setStates(r.items || [])).catch(() => {});
+    apiFetch("/auth/google/config")
+      .then((r) =>
+        setAuthCaps({
+          email_otp_enabled: Boolean(r?.email_otp_enabled),
+          sms_otp_enabled: Boolean(r?.sms_otp_enabled),
+        })
+      )
+      .catch(() => {});
   }, []);
 
   const handleStartRegistration = async (e: React.FormEvent) => {
@@ -76,6 +87,23 @@ export default function RegisterPage() {
         }),
       });
       if (data.status === "account_activated") {
+        try {
+          const loginRes = await apiFetch("/auth/login/email", {
+            method: "POST",
+            body: JSON.stringify({
+              email: email.trim(),
+              password,
+              remember_me: false,
+            }),
+          });
+          if (loginRes?.status === "authenticated" && loginRes?.access_token) {
+            setAuthSession(loginRes.user, loginRes.access_token, loginRes.refresh_token);
+            router.push("/dashboard");
+            return;
+          }
+        } catch {
+          // Fall back to explicit activation confirmation screen if auto-login fails.
+        }
         setDoneMsg(data.message || "Your account is active — please sign in.");
         setStep("done");
         return;
@@ -129,6 +157,25 @@ export default function RegisterPage() {
     setStep("done");
   };
 
+  const instantActivation = authCaps !== null && !authCaps.email_otp_enabled;
+  const emailOnlyOtp = authCaps !== null && authCaps.email_otp_enabled && !authCaps.sms_otp_enabled;
+  const stepItems = instantActivation
+    ? [
+        { n: 1, label: "Details" },
+        { n: 4, label: "Activated" },
+      ]
+    : emailOnlyOtp
+    ? [
+        { n: 1, label: "Details" },
+        { n: 2, label: "Email OTP" },
+        { n: 4, label: "Activated" },
+      ]
+    : [
+        { n: 1, label: "Details" },
+        { n: 2, label: "Email OTP" },
+        { n: 3, label: "SMS OTP" },
+        { n: 4, label: "Activated" },
+      ];
   const stepIndex = step === "form" ? 1 : step === "email_otp" ? 2 : step === "phone_otp" ? 3 : 4;
 
   return (
@@ -138,18 +185,17 @@ export default function RegisterPage() {
           <ShieldCheck className="w-9 h-9 text-primary mx-auto" />
           <h1 className="text-2xl font-bold text-secondary">Create JanAdhikar Account</h1>
           <p className="text-xs text-muted">
-            Accounts are optional. Both Email OTP and Mobile SMS OTP verification are required before activation.
+            {instantActivation
+              ? "Accounts are optional. Sign up with Google or create your account below for instant access."
+              : emailOnlyOtp
+              ? "Accounts are optional. Quick Email OTP verification is required before activation."
+              : "Accounts are optional. Both Email OTP and Mobile SMS OTP verification are required before activation."}
           </p>
         </div>
 
         {/* Step progress indicator */}
-        <div className="grid grid-cols-4 gap-1.5 text-[11px] font-semibold text-center">
-          {[
-            { n: 1, label: "Details" },
-            { n: 2, label: "Email OTP" },
-            { n: 3, label: "SMS OTP" },
-            { n: 4, label: "Activated" },
-          ].map((item) => (
+        <div className={`grid ${instantActivation ? "grid-cols-2" : emailOnlyOtp ? "grid-cols-3" : "grid-cols-4"} gap-1.5 text-[11px] font-semibold text-center`}>
+          {stepItems.map((item, idx) => (
             <div
               key={item.n}
               className={`py-1.5 px-1 rounded-lg border ${
@@ -160,7 +206,7 @@ export default function RegisterPage() {
                   : "bg-slate-50 border-slate-200 text-muted"
               }`}
             >
-              {item.n}. {item.label}
+              {idx + 1}. {item.label}
             </div>
           ))}
         </div>

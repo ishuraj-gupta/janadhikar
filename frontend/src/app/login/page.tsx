@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Loader2, Mail, ShieldCheck, Smartphone } from "lucide-react";
@@ -37,6 +37,18 @@ function LoginContent() {
 
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [authCaps, setAuthCaps] = useState<{ email_otp_enabled: boolean; sms_otp_enabled: boolean } | null>(null);
+
+  useEffect(() => {
+    apiFetch("/auth/google/config")
+      .then((r) =>
+        setAuthCaps({
+          email_otp_enabled: Boolean(r?.email_otp_enabled),
+          sms_otp_enabled: Boolean(r?.sms_otp_enabled),
+        })
+      )
+      .catch(() => {});
+  }, []);
 
   const justRegistered = searchParams.get("registered") === "1";
   const justReset = searchParams.get("reset") === "1";
@@ -109,7 +121,9 @@ function LoginContent() {
           <ShieldCheck className="w-9 h-9 text-primary mx-auto" />
           <h1 className="text-2xl font-bold text-secondary">Sign In to JanAdhikar</h1>
           <p className="text-xs text-muted">
-            Two-factor verification enabled via Email OTP, Mobile SMS OTP, or verified Google Sign-In.
+            {authCaps && !authCaps.email_otp_enabled && !authCaps.sms_otp_enabled
+              ? "Sign in with your Email or Mobile Number & Password, or Continue with Google."
+              : "Two-factor verification enabled via Email OTP, Mobile SMS OTP, or verified Google Sign-In."}
           </p>
         </div>
 

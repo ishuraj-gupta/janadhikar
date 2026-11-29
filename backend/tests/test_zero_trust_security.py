@@ -693,5 +693,43 @@ def test_public_registration_and_login_work_without_email_or_sms_providers():
             ).status_code
             == 429
         )
+
+        # 5. Capability flags accurately expose OTP provider state
+        cfg_disabled = client.get("/api/v1/auth/google/config")
+        assert cfg_disabled.status_code == 200
+        assert cfg_disabled.json()["email_otp_enabled"] is False
+        assert cfg_disabled.json()["sms_otp_enabled"] is False
+
+        # 6. Recovery request returns uniform 503 for registered & unknown users (zero account enumeration)
+        rec_existing_email = client.post(
+            "/api/v1/auth/recovery/request",
+            json={"channel": "email", "email": "sunita.public@example.org"},
+        )
+        rec_unknown_email = client.post(
+            "/api/v1/auth/recovery/request",
+            json={"channel": "email", "email": "nobody.missing@example.org"},
+        )
+        assert rec_existing_email.status_code == 503
+        assert rec_unknown_email.status_code == 503
+        assert rec_existing_email.json()["detail"] == rec_unknown_email.json()["detail"]
+        assert "EMAIL_PROVIDER" not in rec_existing_email.json()["detail"]
+
+        rec_existing_sms = client.post(
+            "/api/v1/auth/recovery/request",
+            json={"channel": "sms", "country_code": "+91", "phone_number": "9833334444"},
+        )
+        rec_unknown_sms = client.post(
+            "/api/v1/auth/recovery/request",
+            json={"channel": "sms", "country_code": "+91", "phone_number": "9811112222"},
+        )
+        assert rec_existing_sms.status_code == 503
+        assert rec_unknown_sms.status_code == 503
+        assert rec_existing_sms.json()["detail"] == rec_unknown_sms.json()["detail"]
+        assert "SMS_PROVIDER" not in rec_existing_sms.json()["detail"]
     finally:
         app.dependency_overrides[get_notification_service] = lambda: _notifier
+
+    cfg_enabled = client.get("/api/v1/auth/google/config")
+    assert cfg_enabled.status_code == 200
+    assert cfg_enabled.json()["email_otp_enabled"] is True
+    assert cfg_enabled.json()["sms_otp_enabled"] is True

@@ -913,11 +913,13 @@ def resend_otp(
 
 
 @router.get("/google/config")
-def google_config():
+def google_config(notifier: NotificationBackend = Depends(get_notification_service)):
     return {
         "enabled": bool(settings.google_client_id),
         "client_id": settings.google_client_id or None,
         "redirect_uri": settings.google_redirect_uri,
+        "email_otp_enabled": is_email_otp_configured(notifier),
+        "sms_otp_enabled": is_sms_otp_configured(notifier),
     }
 
 
@@ -1393,6 +1395,11 @@ def recovery_request(
     generic_msg = "If a verified account matches the details provided, a 6-digit recovery code has been sent."
 
     if payload.channel == "email":
+        if not is_email_otp_configured(notifier):
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Email recovery is not active yet because email delivery is not configured. Sign in with Google if your account is linked, or contact the site administrator.",
+            )
         if not payload.email:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Email address is required.")
         target = payload.email.lower().strip()
@@ -1404,6 +1411,11 @@ def recovery_request(
             .first()
         )
     else:
+        if not is_sms_otp_configured(notifier):
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="SMS recovery is not active yet because mobile SMS delivery is not configured. Sign in with Google if your account is linked, or contact the site administrator.",
+            )
         if not payload.phone_number:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Phone number is required.")
         target = normalize_phone_e164(payload.country_code, payload.phone_number)

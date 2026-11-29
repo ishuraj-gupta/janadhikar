@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, KeyRound, Loader2, Mail, Smartphone } from "lucide-react";
 import { apiFetch } from "@/lib/api";
@@ -29,6 +29,18 @@ export default function ForgotPasswordPage() {
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [loading, setLoading] = useState(false);
+  const [authCaps, setAuthCaps] = useState<{ email_otp_enabled: boolean; sms_otp_enabled: boolean } | null>(null);
+
+  useEffect(() => {
+    apiFetch("/auth/google/config")
+      .then((r) =>
+        setAuthCaps({
+          email_otp_enabled: Boolean(r?.email_otp_enabled),
+          sms_otp_enabled: Boolean(r?.sms_otp_enabled),
+        })
+      )
+      .catch(() => {});
+  }, []);
 
   const handleRequestOtp = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -112,6 +124,19 @@ export default function ForgotPasswordPage() {
             Reset your password securely using verified Email OTP or Mobile SMS OTP. All active sessions will be revoked.
           </p>
         </div>
+
+        {step === "request" && authCaps && !authCaps.email_otp_enabled && !authCaps.sms_otp_enabled && (
+          <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1.5">
+            <p className="font-semibold">OTP recovery delivery is currently paused</p>
+            <p>
+              Email and SMS delivery providers are not active right now. If your account is linked to Google, you can sign in directly on the{" "}
+              <Link href="/login" className="underline font-semibold">
+                Sign In page
+              </Link>
+              .
+            </p>
+          </div>
+        )}
 
         {step === "request" && (
           <form onSubmit={handleRequestOtp} className="space-y-4">
