@@ -609,3 +609,89 @@ def test_harden_legacy_demo_accounts_and_operator_promotion():
         h_engine.dispose()
         if os.path.exists(harden_db_path):
             os.remove(harden_db_path)
+
+
+def test_public_registration_and_login_work_without_email_or_sms_providers():
+    from app.core.notifications import ProductionNotificationService
+
+    app.dependency_overrides[get_notification_service] = lambda: ProductionNotificationService(
+        Settings(email_provider="disabled", sms_provider="disabled")
+    )
+    try:
+        # 1. Public registration validates strong password, E.164 phone, consent, and activates without faking OTP flags
+        reg = client.post(
+            "/api/v1/auth/register/start",
+            json={
+                "full_name": "Sunita Kumari",
+                "email": "sunita.public@example.org",
+                "country_code": "+91",
+                "phone_number": "9833334444",
+                "password": "S3cure!Jharkhand#2026",
+                "confirm_password": "S3cure!Jharkhand#2026",
+                "preferred_language": "hi",
+                "state_code": "JH",
+                "dpdp_consent": True,
+            },
+        )
+        assert reg.status_code == 201, reg.text
+        rdata = reg.json()
+        assert rdata["status"] == "account_activated"
+        assert rdata["email_verified"] is False
+        assert rdata["phone_verified"] is False
+
+        # Duplicate email/phone still blocked
+        dup = client.post(
+            "/api/v1/auth/register/start",
+            json={
+                "full_name": "Duplicate User",
+                "email": "sunita.public@example.org",
+                "country_code": "+91",
+                "phone_number": "9833334444",
+                "password": "An0ther!StrongPass#2026",
+                "confirm_password": "An0ther!StrongPass#2026",
+                "dpdp_consent": True,
+            },
+        )
+        assert dup.status_code == 409
+
+        # 2. Public Email + Password login succeeds directly with HttpOnly cookies + CSRF
+        login_email = client.post(
+            "/api/v1/auth/login/email",
+            json={"email": "sunita.public@example.org", "password": "S3cure!Jharkhand#2026"},
+        )
+        assert login_email.status_code == 200, login_email.text
+        assert login_email.json()["status"] == "authenticated"
+        assert "ja_access_token" in login_email.cookies
+        assert "ja_csrf_token" in login_email.cookies
+
+        # 3. Public Phone + Password login also succeeds directly
+        login_phone = client.post(
+            "/api/v1/auth/login/phone",
+            json={"country_code": "+91", "phone_number": "9833334444", "password": "S3cure!Jharkhand#2026"},
+        )
+        assert login_phone.status_code == 200, login_phone.text
+        assert login_phone.json()["status"] == "authenticated"
+        tok = login_phone.json()["access_token"]
+        me = client.get("/api/v1/users/me", headers={"Authorization": f"Bearer {tok}"})
+        assert me.status_code == 200
+        assert me.json()["user"]["email_verified"] is False
+        assert me.json()["user"]["phone_verified"] is False
+
+        # 4. Brute-force lockout still enforces 429 on wrong password
+        for _ in range(5):
+            assert (
+                client.post(
+                    "/api/v1/auth/login/email",
+                    json={"email": "sunita.public@example.org", "password": "WrongPassword#1234"},
+                ).status_code
+                == 401
+            )
+        assert (
+            client.post(
+                "/api/v1/auth/login/email",
+                json={"email": "sunita.public@example.org", "password": "S3cure!Jharkhand#2026"},
+            ).status_code
+            == 429
+        )
+    finally:
+        app.dependency_overrides[get_notification_service] = lambda: _notifier

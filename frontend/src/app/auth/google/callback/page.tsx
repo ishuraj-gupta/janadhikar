@@ -147,6 +147,11 @@ function GoogleCallbackInner() {
           password: linkPassword,
         }),
       });
+      if (res.status === "authenticated") {
+        setAuthSession(res.user, res.access_token, res.refresh_token);
+        router.replace(res.user?.role && res.user.role !== "citizen" ? "/admin" : "/dashboard");
+        return;
+      }
       setChallengeId(res.challenge_id);
       setMaskedEmail(res.masked_email);
       setExpiresIn(res.expires_in || 300);

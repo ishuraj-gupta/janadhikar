@@ -333,6 +333,22 @@ def get_notification_service() -> NotificationBackend:
     return ProductionNotificationService()
 
 
+def is_email_otp_configured(notifier: NotificationBackend) -> bool:
+    """Return True when real Email OTP delivery (or a test notifier) is available."""
+    if isinstance(notifier, ProductionNotificationService):
+        provider = (notifier.settings.email_provider or "disabled").lower().strip()
+        if provider == "resend":
+            return bool(notifier.settings.resend_api_key)
+        if provider == "sendgrid":
+            return bool(notifier.settings.sendgrid_api_key)
+        if provider == "ses":
+            return bool(notifier.settings.aws_access_key_id and notifier.settings.aws_secret_access_key)
+        if provider == "smtp":
+            return bool(notifier.settings.smtp_host)
+        return False
+    return True
+
+
 def is_sms_otp_configured(notifier: NotificationBackend) -> bool:
     """Return True when real SMS OTP delivery (or a test notifier) is available."""
     if isinstance(notifier, ProductionNotificationService):

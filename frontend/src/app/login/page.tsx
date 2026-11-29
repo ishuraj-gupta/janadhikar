@@ -57,6 +57,16 @@ function LoginContent() {
         body: JSON.stringify(payload),
       });
 
+      if (data.status === "authenticated") {
+        setAuthSession(data.user, data.access_token, data.refresh_token);
+        if (data.user?.role && data.user.role !== "citizen") {
+          router.push("/admin");
+        } else {
+          router.push("/dashboard");
+        }
+        return;
+      }
+
       setOtpStep({
         flowToken: data.flow_token,
         challengeId: data.challenge_id,
@@ -212,7 +222,7 @@ function LoginContent() {
                 className="w-full py-3 rounded-xl bg-primary text-white font-semibold text-sm hover:bg-emerald-800 disabled:opacity-60 min-h-[44px] inline-flex items-center justify-center gap-2"
               >
                 {loading && <Loader2 className="w-4 h-4 animate-spin" />}
-                <span>{loading ? "Checking credentials..." : "Login & Send OTP"}</span>
+                <span>{loading ? "Checking credentials..." : "Sign In"}</span>
               </button>
             </form>
 

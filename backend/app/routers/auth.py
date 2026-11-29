@@ -20,6 +20,7 @@ from app.core.google_oauth import (
 from app.core.notifications import (
     NotificationBackend,
     get_notification_service,
+    is_email_otp_configured,
     is_sms_otp_configured,
     mask_email,
     mask_phone,
@@ -193,6 +194,8 @@ def _validate_password_credentials(
     password: str,
     channel: str,
     request: Request,
+    require_email_verified: bool = True,
+    require_phone_verified: bool = True,
 ) -> User:
     now = datetime.now(timezone.utc)
     ip_hash = get_client_ip_hash(request)
@@ -249,18 +252,20 @@ def _validate_password_credentials(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials.")
 
     # Reject incomplete/unverified or suspended accounts even with valid password
-    if (
-        user.account_status == "pending_verification"
-        or not user.is_active
-        or not user.email_verified
-        or (user.phone_number is not None and not user.phone_verified)
+    if user.account_status == "pending_verification" or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Account verification is incomplete. Please complete email and phone verification during sign up.",
+        )
+    if (require_email_verified and not user.email_verified) or (
+        require_phone_verified and user.phone_number is not None and not user.phone_verified
     ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Account verification is incomplete. Please complete email and phone verification during sign up.",
         )
-    if user.account_status == "suspended":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This account has been suspended.")
+    if user.account_status in {"suspended", "system_disabled"}:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This account has been suspended or disabled.")
 
     # Transparently upgrade legacy scrypt hashes to Argon2id on verified login
     if password_needs_rehash(user.password_hash):
@@ -381,6 +386,38 @@ def register_start(
         )
         db.add(ConsentRecord(user_id=user.id, consent_type="dpdp_account", granted=True, ip_hash=ip_hash))
 
+    email_otp_enabled = is_email_otp_configured(notifier)
+    if not email_otp_enabled:
+        user.account_status = "active"
+        user.is_active = True
+        user.password_changed_at = now
+        record_security_event(
+            db,
+            user_id=user.id,
+            event_type="account_activated_password_only",
+            channel="password",
+            outcome="success",
+            details={"email_verified": False, "phone_verified": False},
+            ip_hash=ip_hash,
+        )
+        db.add(
+            AuditLog(
+                actor_id=user.id,
+                action="user_registered",
+                resource_type="user",
+                resource_id=str(user.id),
+                details_json={"role": user.role, "email_verified": False, "phone_verified": False},
+                ip_hash=ip_hash,
+            )
+        )
+        db.commit()
+        return {
+            "status": "account_activated",
+            "email_verified": False,
+            "phone_verified": False,
+            "message": "Account created! You can sign in now with your email or mobile number and password.",
+        }
+
     flow_token = create_flow_token("register", str(user.id), ttl_minutes=20)
     challenge = issue_otp_challenge(
         db,
@@ -433,6 +470,40 @@ def register_verify_email(
     )
 
     user.email_verified = True
+
+    if not is_sms_otp_configured(notifier):
+        now = datetime.now(timezone.utc)
+        ip_hash = get_client_ip_hash(request)
+        user.account_status = "active"
+        user.is_active = True
+        user.password_changed_at = now
+        record_security_event(
+            db,
+            user_id=user.id,
+            event_type="account_activated",
+            channel="email",
+            outcome="success",
+            details={"email_verified": True, "phone_verified": False},
+            ip_hash=ip_hash,
+        )
+        db.add(
+            AuditLog(
+                actor_id=user.id,
+                action="user_registered",
+                resource_type="user",
+                resource_id=str(user.id),
+                details_json={"role": user.role, "email_verified": True, "phone_verified": False},
+                ip_hash=ip_hash,
+            )
+        )
+        db.commit()
+        return {
+            "status": "account_activated",
+            "email_verified": True,
+            "phone_verified": False,
+            "message": "Email verified! Your account is now active — please sign in.",
+        }
+
     # Keep account inactive until Phone OTP is ALSO verified!
     user.account_status = "pending_verification"
     user.is_active = False
@@ -544,15 +615,33 @@ def register_verify_phone(
 def login_email_start(
     payload: EmailLoginRequest,
     request: Request,
+    response: Response,
     db: Session = Depends(get_db),
     notifier: NotificationBackend = Depends(get_notification_service),
 ):
     email = payload.email.lower().strip()
     check_rate_limit_key("auth_login_account", email, 10)
     user = db.query(User).filter(User.email == email).first()
+    email_otp_enabled = is_email_otp_configured(notifier)
     verified_user = _validate_password_credentials(
-        db, user=user, password=payload.password, channel="email", request=request
+        db,
+        user=user,
+        password=payload.password,
+        channel="email",
+        request=request,
+        require_email_verified=email_otp_enabled,
+        require_phone_verified=is_sms_otp_configured(notifier),
     )
+
+    if not email_otp_enabled:
+        return _create_authenticated_session(
+            db,
+            user=verified_user,
+            remember_me=payload.remember_me,
+            auth_method="password",
+            request=request,
+            response=response,
+        )
 
     flow_token = create_flow_token(
         "login",
@@ -593,19 +682,68 @@ def login_email_start(
 def login_phone_start(
     payload: PhoneLoginRequest,
     request: Request,
+    response: Response,
     db: Session = Depends(get_db),
     notifier: NotificationBackend = Depends(get_notification_service),
 ):
     phone_e164 = normalize_phone_e164(payload.country_code, payload.phone_number)
     check_rate_limit_key("auth_login_account", phone_e164, 10)
     user = db.query(User).filter(User.phone_number == phone_e164).first()
+    sms_otp_enabled = is_sms_otp_configured(notifier)
+    email_otp_enabled = is_email_otp_configured(notifier)
     verified_user = _validate_password_credentials(
-        db, user=user, password=payload.password, channel="sms", request=request
+        db,
+        user=user,
+        password=payload.password,
+        channel="sms",
+        request=request,
+        require_email_verified=email_otp_enabled,
+        require_phone_verified=sms_otp_enabled,
     )
-    if not verified_user.phone_verified or not verified_user.phone_number:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Phone number is not verified on this account.",
+    if sms_otp_enabled:
+        if not verified_user.phone_verified or not verified_user.phone_number:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Phone number is not verified on this account.",
+            )
+    elif email_otp_enabled and verified_user.email_verified:
+        flow_token = create_flow_token(
+            "login",
+            str(verified_user.id),
+            ttl_minutes=10,
+            extra={"ch": "email", "rm": payload.remember_me},
+        )
+        challenge = issue_otp_challenge(
+            db,
+            user_id=verified_user.id,
+            flow_token=flow_token,
+            purpose="login_email",
+            channel="email",
+            target_value=verified_user.email,
+            purpose_label="Sign-In Verification",
+            notifier=notifier,
+            request=request,
+            metadata={"remember_me": payload.remember_me},
+            enforce_cooldown=False,
+        )
+        return {
+            "status": "login_otp_required",
+            "channel": "email",
+            "message": "A 6-digit login verification code has been sent to your registered email.",
+            "flow_token": flow_token,
+            "challenge_id": str(challenge.id),
+            "masked_target": mask_email(verified_user.email),
+            "expires_in": settings.otp_expiry_seconds,
+            "resend_cooldown": settings.otp_resend_cooldown_seconds,
+        }
+    else:
+        return _create_authenticated_session(
+            db,
+            user=verified_user,
+            remember_me=payload.remember_me,
+            auth_method="phone_password",
+            request=request,
+            response=response,
         )
 
     flow_token = create_flow_token(
@@ -1101,16 +1239,51 @@ def google_phone_verify(
 def google_link_start(
     payload: GoogleLinkPasswordRequest,
     request: Request,
+    response: Response,
     db: Session = Depends(get_db),
     notifier: NotificationBackend = Depends(get_notification_service),
 ):
-    """Require proof of control (existing password + Email OTP) before linking a Google account."""
+    """Require proof of control (existing password, plus Email OTP when configured) before linking Google."""
     flow = decode_flow_token(payload.flow_token, expected_purpose="google_link")
     user_id = uuid.UUID(flow["sub"])
     user = db.query(User).filter(User.id == user_id).first()
+    email_otp_enabled = is_email_otp_configured(notifier)
     verified_user = _validate_password_credentials(
-        db, user=user, password=payload.password, channel="email", request=request
+        db,
+        user=user,
+        password=payload.password,
+        channel="email",
+        request=request,
+        require_email_verified=email_otp_enabled,
+        require_phone_verified=is_sms_otp_configured(notifier),
     )
+
+    if not email_otp_enabled:
+        gsub = flow.get("gsub")
+        if not gsub:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid Google linking session.")
+        if db.query(User).filter(User.google_sub == gsub, User.id != verified_user.id).first():
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This Google account is already linked elsewhere.")
+        verified_user.google_sub = gsub
+        verified_user.email_verified = True  # Verified cryptographically by Google OIDC
+        verified_user.authentication_provider = "hybrid" if verified_user.password_hash else "google"
+        record_security_event(
+            db,
+            user_id=verified_user.id,
+            event_type="google_linked",
+            channel="google",
+            outcome="success",
+            details={"email_otp_skipped": True},
+            ip_hash=get_client_ip_hash(request),
+        )
+        return _create_authenticated_session(
+            db,
+            user=verified_user,
+            remember_me=bool(flow.get("rm")),
+            auth_method="google_oauth",
+            request=request,
+            response=response,
+        )
 
     challenge = issue_otp_challenge(
         db,

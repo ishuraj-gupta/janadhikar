@@ -32,6 +32,7 @@ export default function RegisterPage() {
   const [maskedPhone, setMaskedPhone] = useState("");
   const [expiresIn, setExpiresIn] = useState(300);
   const [resendCooldown, setResendCooldown] = useState(60);
+  const [doneMsg, setDoneMsg] = useState("");
 
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -74,6 +75,11 @@ export default function RegisterPage() {
           dpdp_consent: consent,
         }),
       });
+      if (data.status === "account_activated") {
+        setDoneMsg(data.message || "Your account is active — please sign in.");
+        setStep("done");
+        return;
+      }
       setFlowToken(data.flow_token);
       setChallengeId(data.challenge_id);
       setMaskedEmail(data.masked_email);
@@ -97,6 +103,11 @@ export default function RegisterPage() {
         otp,
       }),
     });
+    if (res.status === "account_activated") {
+      setDoneMsg(res.message || "Email verified! Your account is now active — please sign in.");
+      setStep("done");
+      return;
+    }
     setFlowToken(res.flow_token);
     setChallengeId(res.challenge_id);
     setMaskedPhone(res.masked_phone || maskedPhone);
@@ -106,7 +117,7 @@ export default function RegisterPage() {
   };
 
   const handleVerifyPhone = async (otp: string, activeChallengeId: string) => {
-    await apiFetch("/auth/register/verify-phone", {
+    const res = await apiFetch("/auth/register/verify-phone", {
       method: "POST",
       body: JSON.stringify({
         flow_token: flowToken,
@@ -114,6 +125,7 @@ export default function RegisterPage() {
         otp,
       }),
     });
+    setDoneMsg(res.message || "");
     setStep("done");
   };
 
@@ -318,9 +330,9 @@ export default function RegisterPage() {
         {step === "done" && (
           <div className="text-center space-y-4 py-4">
             <CheckCircle2 className="w-12 h-12 text-emerald-600 mx-auto" />
-            <h2 className="text-xl font-bold text-secondary">Account Verified & Activated</h2>
+            <h2 className="text-xl font-bold text-secondary">Account Created & Activated</h2>
             <p className="text-sm text-muted">
-              Both your email ({maskedEmail}) and mobile number ({maskedPhone}) have been verified. You can now sign in with Email + Email OTP or Mobile + SMS OTP.
+              {doneMsg || `Your account (${maskedEmail || email}) is now active. You can sign in below.`}
             </p>
             <Link
               href="/login?registered=1"
