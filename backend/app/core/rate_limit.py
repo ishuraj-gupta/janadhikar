@@ -165,3 +165,19 @@ def cache_set(key: str, value: str, ttl_seconds: int = 120) -> None:
             for ek in expired_keys:
                 _memory_cache.pop(ek, None)
         _memory_cache[key] = (now + ttl_seconds, value)
+
+
+def cache_delete_prefix(prefix: str) -> None:
+    """Invalidate cached entries matching a prefix (Redis + in-memory fallback)."""
+    r = _get_redis()
+    if r is not None:
+        try:
+            keys = list(r.scan_iter(match=f"{prefix}*"))
+            if keys:
+                r.delete(*keys)
+        except Exception:
+            pass
+    with _lock:
+        matching = [k for k in _memory_cache.keys() if k.startswith(prefix)]
+        for mk in matching:
+            _memory_cache.pop(mk, None)

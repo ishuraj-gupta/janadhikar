@@ -249,3 +249,25 @@ class GenericMessageResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     message: str
     timestamp: datetime
+
+
+class AdminSchemeCreateRequest(BaseModel):
+    slug: Optional[str] = Field(default=None, max_length=120)
+    title_en: str = Field(min_length=3, max_length=220)
+    title_hi: Optional[str] = Field(default=None, max_length=220)
+    summary_en: str = Field(min_length=10, max_length=3000)
+    summary_hi: Optional[str] = Field(default=None, max_length=3000)
+    benefits_en: str = Field(min_length=5, max_length=3000)
+    benefits_hi: Optional[str] = Field(default=None, max_length=3000)
+    eligibility_summary_en: str = Field(min_length=5, max_length=3000)
+    eligibility_summary_hi: Optional[str] = Field(default=None, max_length=3000)
+    application_process_en: str = Field(min_length=5, max_length=4000)
+    application_process_hi: Optional[str] = Field(default=None, max_length=4000)
+    category_slug: str = Field(default="civic", min_length=2, max_length=64)
+    scheme_type: str = Field(default="central", pattern="^(central|state|joint)$")
+    state_code: Optional[str] = Field(default=None, max_length=10)
+    responsible_department: str = Field(min_length=3, max_length=255)
+    official_application_url: str = Field(min_length=10, max_length=500)
+    target_group: str = Field(default="all_citizens", min_length=2, max_length=100)
+    is_featured: bool = False
+    publish_immediately: bool = True

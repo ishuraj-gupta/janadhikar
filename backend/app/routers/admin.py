@@ -1,6 +1,8 @@
 """Role-based Administration, Multi-stage Knowledge Verification & Audit endpoints."""
 
 from datetime import datetime, timedelta, timezone
+import re
+from urllib.parse import urlparse
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -8,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.ai.providers import get_embedding_provider
 from app.core.database import get_db
-from app.core.rate_limit import enforce_rate_limit
+from app.core.rate_limit import cache_delete_prefix, enforce_rate_limit
 from app.core.security import (
     ADMIN_ROLES,
     ALL_ROLES,
@@ -26,12 +28,15 @@ from app.models.models import (
     KnowledgeChunk,
     OfficialSource,
     Scheme,
+    SchemeScope,
+    SchemeVersion,
     State,
     User,
     UserSession,
     VerificationRecord,
 )
 from app.schemas.schemas import (
+    AdminSchemeCreateRequest,
     ContentReportResolveRequest,
     KnowledgeCreateRequest,
     KnowledgeUpdateRequest,
@@ -456,3 +461,262 @@ def get_admin_analytics(
         "feedback_helpful": db.query(Feedback).filter(Feedback.rating == "helpful").count(),
         "feedback_not_helpful": db.query(Feedback).filter(Feedback.rating == "not_helpful").count(),
     }
+
+
+def _invalidate_scheme_cache() -> None:
+    cache_delete_prefix("schemes:")
+    cache_delete_prefix("scheme:")
+
+
+def _slugify_scheme(text: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", text.lower().strip()).strip("-")
+    return slug[:110] or f"scheme-{uuid.uuid4().hex[:8]}"
+
+
+def _get_scheme_or_404_scoped(db: Session, scheme_id: uuid.UUID, actor: User) -> Scheme:
+    scheme = db.query(Scheme).filter(Scheme.id == scheme_id).first()
+    if not scheme:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Scheme not found.")
+    if actor.role == "state_admin" and actor.assigned_state_code:
+        assigned_st = db.query(State).filter(State.code == actor.assigned_state_code.upper()).first()
+        scope_state_ids = [sc.state_id for sc in scheme.scopes if sc.state_id is not None]
+        if not assigned_st or assigned_st.id not in scope_state_ids:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="State administrators may only manage schemes belonging to their assigned state.",
+            )
+    return scheme
+
+
+@router.get("/schemes")
+def list_admin_schemes(
+    actor: User = Depends(require_roles(*ADMIN_ROLES)),
+    db: Session = Depends(get_db),
+):
+    schemes = db.query(Scheme).order_by(Scheme.updated_at.desc()).all()
+    assigned_state_id = None
+    if actor.role == "state_admin" and actor.assigned_state_code:
+        st = db.query(State).filter(State.code == actor.assigned_state_code.upper()).first()
+        assigned_state_id = st.id if st else None
+
+    items = []
+    for sch in schemes:
+        state_ids = [sc.state_id for sc in sch.scopes if sc.state_id is not None]
+        if actor.role == "state_admin":
+            if not assigned_state_id or assigned_state_id not in state_ids:
+                continue
+        latest_ver = (
+            db.query(SchemeVersion)
+            .filter(SchemeVersion.scheme_id == sch.id)
+            .order_by(SchemeVersion.version_number.desc())
+            .first()
+        )
+        state_codes = [sc.state.code for sc in sch.scopes if sc.state is not None]
+        items.append(
+            {
+                "id": str(sch.id),
+                "slug": sch.slug,
+                "title_en": latest_ver.title_en if latest_ver else sch.slug,
+                "scheme_type": sch.scheme_type,
+                "state_codes": state_codes,
+                "responsible_department": sch.responsible_department,
+                "official_application_url": sch.official_application_url,
+                "information_status": sch.information_status,
+                "version_status": latest_ver.status if latest_ver else "draft",
+                "last_verified_at": sch.last_verified_at.isoformat(),
+            }
+        )
+    return {"items": items}
+
+
+@router.post(
+    "/schemes",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(enforce_rate_limit("admin_ops", 40))],
+)
+def create_admin_scheme(
+    payload: AdminSchemeCreateRequest,
+    request: Request,
+    actor: User = Depends(require_roles("super_admin", "state_admin", "content_editor", "editor", "approver")),
+    db: Session = Depends(get_db),
+):
+    parsed_url = urlparse(payload.official_application_url.strip())
+    if parsed_url.scheme != "https" or not parsed_url.netloc or "." not in parsed_url.netloc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Official application URL must be a valid https:// government/official link.",
+        )
+
+    category = db.query(Category).filter(Category.slug == payload.category_slug).first()
+    if not category:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid category slug.")
+
+    state_obj = None
+    if payload.scheme_type == "state":
+        if not payload.state_code:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="State code is required for state-level schemes.",
+            )
+        state_obj = db.query(State).filter(State.code == payload.state_code.upper().strip()).first()
+        if not state_obj:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid state code.")
+    elif payload.state_code:
+        state_obj = db.query(State).filter(State.code == payload.state_code.upper().strip()).first()
+
+    if actor.role == "state_admin":
+        if payload.scheme_type != "state" or not state_obj or state_obj.code != (actor.assigned_state_code or "").upper():
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="State administrators may only create schemes for their assigned state.",
+            )
+
+    slug = _slugify_scheme(payload.slug or payload.title_en)
+    if db.query(Scheme).filter(Scheme.slug == slug).first():
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="A scheme with this slug already exists.")
+
+    domain = parsed_url.netloc.lower()
+    base_url = f"https://{domain}"
+    source = db.query(OfficialSource).filter(OfficialSource.base_url == base_url).first()
+    if not source:
+        source = OfficialSource(
+            publisher_name=payload.responsible_department.strip()[:200],
+            domain=domain[:150],
+            base_url=base_url[:500],
+            source_type="state_portal" if payload.scheme_type == "state" else "central_ministry",
+        )
+        db.add(source)
+        db.flush()
+
+    now = datetime.now(timezone.utc)
+    can_publish = payload.publish_immediately and actor.role in {"super_admin", "approver", "state_admin"}
+    ver_status = "published" if can_publish else "draft"
+
+    scheme = Scheme(
+        slug=slug,
+        category_id=category.id,
+        scheme_type=payload.scheme_type,
+        responsible_department=payload.responsible_department.strip(),
+        official_application_url=payload.official_application_url.strip(),
+        official_source_id=source.id,
+        information_status="verified" if can_publish else "pending_review",
+        target_group=payload.target_group.strip(),
+        is_featured=payload.is_featured,
+        last_verified_at=now,
+    )
+    db.add(scheme)
+    db.flush()
+
+    version = SchemeVersion(
+        scheme_id=scheme.id,
+        version_number=1,
+        title_en=payload.title_en.strip(),
+        title_hi=(payload.title_hi or payload.title_en).strip(),
+        summary_en=payload.summary_en.strip(),
+        summary_hi=(payload.summary_hi or payload.summary_en).strip(),
+        benefits_en=payload.benefits_en.strip(),
+        benefits_hi=(payload.benefits_hi or payload.benefits_en).strip(),
+        eligibility_summary_en=payload.eligibility_summary_en.strip(),
+        eligibility_summary_hi=(payload.eligibility_summary_hi or payload.eligibility_summary_en).strip(),
+        application_process_en=payload.application_process_en.strip(),
+        application_process_hi=(payload.application_process_hi or payload.application_process_en).strip(),
+        status=ver_status,
+        author_id=actor.id,
+        approver_id=actor.id if can_publish else None,
+    )
+    db.add(version)
+
+    db.add(
+        SchemeScope(
+            scheme_id=scheme.id,
+            is_national=(payload.scheme_type != "state"),
+            state_id=state_obj.id if state_obj else None,
+            coverage_notes=(
+                f"Applicable in {state_obj.name_en}." if state_obj else "Applicable across India as per central guidelines."
+            ),
+        )
+    )
+
+    _log_audit(
+        db,
+        actor,
+        "scheme_created",
+        "scheme",
+        str(scheme.id),
+        {"slug": scheme.slug, "scheme_type": scheme.scheme_type, "status": ver_status},
+        request,
+    )
+    db.commit()
+    _invalidate_scheme_cache()
+    return {"id": str(scheme.id), "slug": scheme.slug, "status": ver_status}
+
+
+@router.post(
+    "/schemes/{scheme_id}/archive",
+    dependencies=[Depends(enforce_rate_limit("admin_ops", 60))],
+)
+def archive_admin_scheme(
+    scheme_id: uuid.UUID,
+    request: Request,
+    actor: User = Depends(require_roles("super_admin", "state_admin", "approver")),
+    db: Session = Depends(get_db),
+):
+    scheme = _get_scheme_or_404_scoped(db, scheme_id, actor)
+    scheme.information_status = "archived"
+    versions = db.query(SchemeVersion).filter(SchemeVersion.scheme_id == scheme.id).all()
+    for ver in versions:
+        ver.status = "archived"
+    _log_audit(db, actor, "scheme_archived", "scheme", str(scheme.id), {"slug": scheme.slug}, request)
+    db.commit()
+    _invalidate_scheme_cache()
+    return {"id": str(scheme.id), "slug": scheme.slug, "status": "archived"}
+
+
+@router.post(
+    "/schemes/{scheme_id}/publish",
+    dependencies=[Depends(enforce_rate_limit("admin_ops", 60))],
+)
+def publish_admin_scheme(
+    scheme_id: uuid.UUID,
+    request: Request,
+    actor: User = Depends(require_roles("super_admin", "state_admin", "approver")),
+    db: Session = Depends(get_db),
+):
+    scheme = _get_scheme_or_404_scoped(db, scheme_id, actor)
+    now = datetime.now(timezone.utc)
+    scheme.information_status = "verified"
+    scheme.last_verified_at = now
+    latest_ver = (
+        db.query(SchemeVersion)
+        .filter(SchemeVersion.scheme_id == scheme.id)
+        .order_by(SchemeVersion.version_number.desc())
+        .first()
+    )
+    if latest_ver:
+        latest_ver.status = "published"
+        latest_ver.approver_id = actor.id
+    _log_audit(db, actor, "scheme_published", "scheme", str(scheme.id), {"slug": scheme.slug}, request)
+    db.commit()
+    _invalidate_scheme_cache()
+    return {"id": str(scheme.id), "slug": scheme.slug, "status": "published"}
+
+
+@router.delete(
+    "/schemes/{scheme_id}",
+    dependencies=[Depends(enforce_rate_limit("admin_ops", 40))],
+)
+def delete_admin_scheme(
+    scheme_id: uuid.UUID,
+    request: Request,
+    actor: User = Depends(require_roles_with_recent_auth("super_admin")),
+    db: Session = Depends(get_db),
+):
+    scheme = db.query(Scheme).filter(Scheme.id == scheme_id).first()
+    if not scheme:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Scheme not found.")
+    slug = scheme.slug
+    _log_audit(db, actor, "scheme_deleted", "scheme", str(scheme.id), {"slug": slug}, request)
+    db.delete(scheme)
+    db.commit()
+    _invalidate_scheme_cache()
+    return {"deleted": True, "slug": slug}

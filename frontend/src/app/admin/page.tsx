@@ -13,8 +13,23 @@ export default function AdminDashboardPage() {
   const [reports, setReports] = useState<any[]>([]);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [users, setUsers] = useState<any[]>([]);
+  const [schemes, setSchemes] = useState<any[]>([]);
+  const [categories, setCategories] = useState<any[]>([]);
+  const [statesList, setStatesList] = useState<any[]>([]);
   const [statusMsg, setStatusMsg] = useState("");
   const [errMsg, setErrMsg] = useState("");
+
+  // New Scheme Form
+  const [schTitle, setSchTitle] = useState("");
+  const [schType, setSchType] = useState<"central" | "state" | "joint">("central");
+  const [schStateCode, setSchStateCode] = useState("");
+  const [schCategory, setSchCategory] = useState("pensions");
+  const [schDept, setSchDept] = useState("");
+  const [schUrl, setSchUrl] = useState("https://");
+  const [schSummary, setSchSummary] = useState("");
+  const [schBenefits, setSchBenefits] = useState("");
+  const [schEligibility, setSchEligibility] = useState("");
+  const [schProcess, setSchProcess] = useState("");
 
   // New Knowledge Draft Form
   const [slug, setSlug] = useState("");
@@ -37,6 +52,9 @@ export default function AdminDashboardPage() {
       apiFetch("/admin/reports", { token: accessToken }).then((r) => setReports(r.items || [])).catch(() => {});
       apiFetch("/admin/audit-logs", { token: accessToken }).then((r) => setAuditLogs(r.items || [])).catch(() => {});
       apiFetch("/admin/users", { token: accessToken }).then((r) => setUsers(r.items || [])).catch(() => {});
+      apiFetch("/admin/schemes", { token: accessToken }).then((r) => setSchemes(r.items || [])).catch(() => {});
+      apiFetch("/categories").then((r) => setCategories(r.items || [])).catch(() => {});
+      apiFetch("/states").then((r) => setStatesList(r.items || [])).catch(() => {});
     } catch (e: any) {
       setErrMsg(e.message || "Failed to load admin console.");
     }
@@ -125,6 +143,59 @@ export default function AdminDashboardPage() {
     loadAll();
   };
 
+  const createScheme = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrMsg("");
+    setStatusMsg("");
+    try {
+      await apiFetch("/admin/schemes", {
+        method: "POST",
+        token: accessToken,
+        body: JSON.stringify({
+          title_en: schTitle,
+          scheme_type: schType,
+          state_code: schType === "state" ? schStateCode : schStateCode || null,
+          category_slug: schCategory,
+          responsible_department: schDept,
+          official_application_url: schUrl,
+          summary_en: schSummary,
+          benefits_en: schBenefits,
+          eligibility_summary_en: schEligibility,
+          application_process_en: schProcess,
+          publish_immediately: true,
+        }),
+      });
+      setStatusMsg("Verified scheme added and published.");
+      setSchTitle("");
+      setSchDept("");
+      setSchUrl("https://");
+      setSchSummary("");
+      setSchBenefits("");
+      setSchEligibility("");
+      setSchProcess("");
+      loadAll();
+    } catch (err: any) {
+      setErrMsg(err.message || "Unable to create scheme.");
+    }
+  };
+
+  const schemeAction = async (id: string, action: "archive" | "publish" | "delete") => {
+    setErrMsg("");
+    setStatusMsg("");
+    try {
+      if (action === "delete") {
+        await apiFetch(`/admin/schemes/${id}`, { method: "DELETE", token: accessToken });
+        setStatusMsg("Scheme permanently deleted.");
+      } else {
+        await apiFetch(`/admin/schemes/${id}/${action}`, { method: "POST", token: accessToken });
+        setStatusMsg(`Scheme ${action === "archive" ? "archived (hidden from public)" : "published"}.`);
+      }
+      loadAll();
+    } catch (err: any) {
+      setErrMsg(err.message || "Unable to update scheme.");
+    }
+  };
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -157,6 +228,193 @@ export default function AdminDashboardPage() {
           ))}
         </div>
       )}
+
+      {/* Central & State Schemes Manager */}
+      <section className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-lg font-bold text-secondary">Central &amp; State Schemes Manager</h2>
+            <p className="text-xs text-muted">
+              Add newly launched verified schemes (requires an official https:// link) or archive/delete discontinued schemes.
+            </p>
+          </div>
+          <span className="text-xs font-semibold text-primary bg-emerald-50 px-2.5 py-1 rounded-full">
+            {schemes.length} Total Schemes
+          </span>
+        </div>
+
+        <form onSubmit={createScheme} className="grid grid-cols-1 md:grid-cols-2 gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
+          <input
+            type="text"
+            required
+            value={schTitle}
+            onChange={(e) => setSchTitle(e.target.value)}
+            placeholder="Official Scheme Name (e.g., PM Surya Ghar Muft Bijli Yojana)"
+            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+          />
+          <input
+            type="text"
+            required
+            value={schDept}
+            onChange={(e) => setSchDept(e.target.value)}
+            placeholder="Responsible Ministry / State Department"
+            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+          />
+          <div className="flex gap-2">
+            <select
+              value={schType}
+              onChange={(e) => setSchType(e.target.value as "central" | "state" | "joint")}
+              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm flex-1"
+            >
+              <option value="central">Central Scheme</option>
+              <option value="state">State / UT Scheme</option>
+              <option value="joint">Joint (Central + State)</option>
+            </select>
+            {schType !== "central" && (
+              <select
+                required={schType === "state"}
+                value={schStateCode}
+                onChange={(e) => setSchStateCode(e.target.value)}
+                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm flex-1"
+              >
+                <option value="">Select State / UT</option>
+                {statesList.map((st) => (
+                  <option key={st.code} value={st.code}>
+                    {st.name_en} ({st.code})
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+          <div className="flex gap-2">
+            <select
+              value={schCategory}
+              onChange={(e) => setSchCategory(e.target.value)}
+              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm flex-1"
+            >
+              {categories.length > 0 ? (
+                categories.map((c) => (
+                  <option key={c.slug} value={c.slug}>
+                    {c.name_en}
+                  </option>
+                ))
+              ) : (
+                <option value="pensions">Social Security &amp; Pensions</option>
+              )}
+            </select>
+            <input
+              type="url"
+              required
+              value={schUrl}
+              onChange={(e) => setSchUrl(e.target.value)}
+              placeholder="Official https:// Portal URL"
+              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm flex-[2]"
+            />
+          </div>
+          <textarea
+            required
+            rows={2}
+            value={schSummary}
+            onChange={(e) => setSchSummary(e.target.value)}
+            placeholder="Official Summary (min 10 chars)"
+            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+          />
+          <textarea
+            required
+            rows={2}
+            value={schBenefits}
+            onChange={(e) => setSchBenefits(e.target.value)}
+            placeholder="Verified Benefits (e.g., ₹6,000/year DBT)"
+            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+          />
+          <textarea
+            required
+            rows={2}
+            value={schEligibility}
+            onChange={(e) => setSchEligibility(e.target.value)}
+            placeholder="Eligibility Rules Summary"
+            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+          />
+          <textarea
+            required
+            rows={2}
+            value={schProcess}
+            onChange={(e) => setSchProcess(e.target.value)}
+            placeholder="Official Application Steps"
+            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+          />
+          <div className="md:col-span-2 flex justify-end">
+            <button type="submit" className="px-5 py-2.5 rounded-xl bg-primary text-white text-sm font-semibold hover:bg-emerald-800">
+              Add &amp; Publish Verified Scheme
+            </button>
+          </div>
+        </form>
+
+        <div className="overflow-x-auto max-h-96">
+          <table className="w-full text-left text-xs sm:text-sm">
+            <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-muted">
+              <tr>
+                <th className="px-3 py-2.5">Scheme</th>
+                <th className="px-3 py-2.5">Scope</th>
+                <th className="px-3 py-2.5">Status</th>
+                <th className="px-3 py-2.5">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {schemes.map((sch) => (
+                <tr key={sch.id}>
+                  <td className="px-3 py-2.5">
+                    <div className="font-medium text-secondary">{sch.title_en}</div>
+                    <a
+                      href={sch.official_application_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-xs text-primary hover:underline break-all"
+                    >
+                      {sch.official_application_url}
+                    </a>
+                  </td>
+                  <td className="px-3 py-2.5 uppercase text-xs">
+                    {sch.scheme_type}
+                    {sch.state_codes?.length > 0 ? ` (${sch.state_codes.join(", ")})` : ""}
+                  </td>
+                  <td className="px-3 py-2.5 uppercase text-xs font-semibold text-primary">
+                    {sch.version_status}
+                  </td>
+                  <td className="px-3 py-2.5 flex flex-wrap gap-1.5">
+                    {sch.version_status === "published" ? (
+                      <button
+                        type="button"
+                        onClick={() => schemeAction(sch.id, "archive")}
+                        className="px-2.5 py-1 rounded bg-amber-50 text-amber-800 hover:bg-amber-100 text-xs font-semibold"
+                      >
+                        Archive
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => schemeAction(sch.id, "publish")}
+                        className="px-2.5 py-1 rounded bg-emerald-100 text-primary hover:bg-emerald-200 text-xs font-semibold"
+                      >
+                        Publish
+                      </button>
+                    )}
+                    {user.role === "super_admin" && (
+                      <button
+                        type="button"
+                        onClick={() => schemeAction(sch.id, "delete")}
+                        className="px-2.5 py-1 rounded bg-red-50 text-red-700 hover:bg-red-100 text-xs font-semibold"
+                      >
+                        Delete
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
       {/* Editorial Workflow Table (Separation of Duties Enforced) */}
       <section className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">

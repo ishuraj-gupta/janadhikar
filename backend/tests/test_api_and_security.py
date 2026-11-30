@@ -357,3 +357,75 @@ def test_admin_rbac_and_separation_of_duties():
     audit_res = client.get("/api/v1/admin/audit-logs", headers=approver_headers)
     assert audit_res.status_code == 200
     assert len(audit_res.json()["items"]) >= 3
+
+
+def test_admin_scheme_create_archive_publish_and_delete():
+    admin_tokens = _login_with_email_otp("superadmin@janadhikar.org", "JanAdhikar@2026!")
+    admin_headers = {"Authorization": f"Bearer {admin_tokens['access_token']}"}
+    editor_tokens = _login_with_email_otp("editor@janadhikar.org", "JanAdhikar@2026!")
+    editor_headers = {"Authorization": f"Bearer {editor_tokens['access_token']}"}
+
+    # 1. Non-HTTPS official URL must be rejected
+    bad_url = client.post(
+        "/api/v1/admin/schemes",
+        json={
+            "title_en": "Fake Unverified Scheme",
+            "summary_en": "Testing rejection of non-https links.",
+            "benefits_en": "Verified test benefits",
+            "eligibility_summary_en": "Verified test eligibility",
+            "application_process_en": "Verified test process",
+            "category_slug": "pensions",
+            "scheme_type": "central",
+            "responsible_department": "Ministry of Test",
+            "official_application_url": "http://insecure.example.com",
+        },
+        headers=admin_headers,
+    )
+    assert bad_url.status_code == 400
+
+    # 2. Super Admin creates a verified State scheme -> visible in /api/v1/schemes
+    create_res = client.post(
+        "/api/v1/admin/schemes",
+        json={
+            "title_en": "Jharkhand Mukhyamantri Maiya Samman Test",
+            "summary_en": "Monthly financial assistance for eligible women in Jharkhand.",
+            "benefits_en": "Direct bank transfer of verified monthly support.",
+            "eligibility_summary_en": "Resident women meeting state guidelines.",
+            "application_process_en": "Apply via official state portal or camp.",
+            "category_slug": "pensions",
+            "scheme_type": "state",
+            "state_code": "JH",
+            "responsible_department": "Department of Women & Child Development, Jharkhand",
+            "official_application_url": "https://mmmsy.jharkhand.gov.in/",
+            "publish_immediately": True,
+        },
+        headers=admin_headers,
+    )
+    assert create_res.status_code == 201, create_res.text
+    sch_id = create_res.json()["id"]
+    sch_slug = create_res.json()["slug"]
+
+    public_list = client.get("/api/v1/schemes?state=JH&limit=50")
+    assert public_list.status_code == 200
+    assert any(item["slug"] == sch_slug for item in public_list.json()["items"])
+
+    # 3. Archive hides discontinued scheme immediately from public list
+    arch_res = client.post(f"/api/v1/admin/schemes/{sch_id}/archive", headers=admin_headers)
+    assert arch_res.status_code == 200
+    public_after_archive = client.get("/api/v1/schemes?state=JH&limit=50")
+    assert not any(item["slug"] == sch_slug for item in public_after_archive.json()["items"])
+
+    # 4. Publish restores it
+    pub_res = client.post(f"/api/v1/admin/schemes/{sch_id}/publish", headers=admin_headers)
+    assert pub_res.status_code == 200
+    public_after_pub = client.get("/api/v1/schemes?state=JH&limit=50")
+    assert any(item["slug"] == sch_slug for item in public_after_pub.json()["items"])
+
+    # 5. Non-super-admin (editor) cannot permanently delete; super_admin can delete
+    ed_del = client.delete(f"/api/v1/admin/schemes/{sch_id}", headers=editor_headers)
+    assert ed_del.status_code == 403
+
+    adm_del = client.delete(f"/api/v1/admin/schemes/{sch_id}", headers=admin_headers)
+    assert adm_del.status_code == 200
+    public_after_del = client.get("/api/v1/schemes?state=JH&limit=50")
+    assert not any(item["slug"] == sch_slug for item in public_after_del.json()["items"])
