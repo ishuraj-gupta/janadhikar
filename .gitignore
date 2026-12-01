@@ -9,6 +9,9 @@ backend/__pycache__/
 backend/**/__pycache__/
 backend/*.db
 backend/*.sqlite3
+*.db
+*.sqlite3
+*.dump
 backend/.pytest_cache/
 
 # Node / Next.js

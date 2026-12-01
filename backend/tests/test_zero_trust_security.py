@@ -911,3 +911,39 @@ def test_captcha_required_single_use_and_10min_otp_expiry():
         assert replay.status_code == 400
     finally:
         settings.captcha_enabled = prev_captcha
+
+
+def test_production_captcha_configuration_guard():
+    from app.core.config import Settings
+
+    strong_key = "a-very-strong-production-secret-key-2026"
+    allowed_cors = "https://janadhikar-web.onrender.com"
+
+    # 1. Production + CAPTCHA enabled -> passes
+    Settings(
+        environment="production",
+        secret_key=strong_key,
+        cors_origins=allowed_cors,
+        captcha_enabled=True,
+    ).validate_production_security()
+
+    # 2. Production + CAPTCHA disabled -> fails closed
+    with pytest.raises(RuntimeError, match="CAPTCHA_ENABLED=false is forbidden in production"):
+        Settings(
+            environment="production",
+            secret_key=strong_key,
+            cors_origins=allowed_cors,
+            captcha_enabled=False,
+        ).validate_production_security()
+
+    # 3. Development + CAPTCHA disabled -> allowed
+    Settings(
+        environment="development",
+        captcha_enabled=False,
+    ).validate_production_security()
+
+    # 4. Development + CAPTCHA enabled -> allowed
+    Settings(
+        environment="development",
+        captcha_enabled=True,
+    ).validate_production_security()

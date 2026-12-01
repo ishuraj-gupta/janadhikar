@@ -121,6 +121,10 @@ class Settings(BaseSettings):
             raise RuntimeError(
                 "CRITICAL SECURITY ERROR: Wildcard CORS origin '*' is forbidden with credentialed authentication."
             )
+        if not self.captcha_enabled:
+            raise RuntimeError(
+                "CRITICAL SECURITY ERROR: CAPTCHA_ENABLED=false is forbidden in production."
+            )
 
 
 @lru_cache
