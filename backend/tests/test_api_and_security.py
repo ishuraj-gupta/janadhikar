@@ -429,3 +429,79 @@ def test_admin_scheme_create_archive_publish_and_delete():
     assert adm_del.status_code == 200
     public_after_del = client.get("/api/v1/schemes?state=JH&limit=50")
     assert not any(item["slug"] == sch_slug for item in public_after_del.json()["items"])
+
+
+def test_official_source_sync_pending_review_queue():
+    import httpx
+    from app.core.source_sync import run_official_source_sync
+
+    admin_tokens = _login_with_email_otp("superadmin@janadhikar.org", "JanAdhikar@2026!")
+    admin_headers = {"Authorization": f"Bearer {admin_tokens['access_token']}"}
+
+    # Create a scheme with a URL that returns 404 in mock transport
+    create_res = client.post(
+        "/api/v1/admin/schemes",
+        json={
+            "title_en": "Mock Discontinued Scheme",
+            "summary_en": "Scheme whose official portal starts returning 404.",
+            "benefits_en": "Verified test benefits",
+            "eligibility_summary_en": "Verified test eligibility",
+            "application_process_en": "Verified test process",
+            "category_slug": "pensions",
+            "scheme_type": "central",
+            "responsible_department": "Ministry of Test",
+            "official_application_url": "https://closed.gov.in/old-scheme",
+            "publish_immediately": True,
+        },
+        headers=admin_headers,
+    )
+    assert create_res.status_code == 201
+    sch_id = create_res.json()["id"]
+
+    rss_xml = """<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0"><channel>
+      <item>
+        <title>Cabinet approves PM Citizen Welfare Yojana</title>
+        <link>https://pib.gov.in/PressReleasePage.aspx?PRID=999999</link>
+        <description>New official welfare scheme launched.</description>
+      </item>
+      <item>
+        <title>Non-gov spam link should be ignored</title>
+        <link>https://fake-scheme.example.com/yojana</link>
+        <description>Fake scheme yojana.</description>
+      </item>
+    </channel></rss>"""
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if "pib.gov.in" in str(req.url):
+            return httpx.Response(200, text=rss_xml)
+        if "closed.gov.in" in str(req.url):
+            return httpx.Response(404)
+        return httpx.Response(200)
+
+    db = TestingSessionLocal()
+    try:
+        mock_client = httpx.Client(transport=httpx.MockTransport(handler))
+        res = run_official_source_sync(db, http_client=mock_client)
+        mock_client.close()
+        assert res["new_notices"] == 1
+        assert res["broken_url_alerts"] >= 1
+    finally:
+        db.close()
+
+    queue_res = client.get("/api/v1/admin/scheme-sync/queue", headers=admin_headers)
+    assert queue_res.status_code == 200
+    items = queue_res.json()["items"]
+    notice = next(i for i in items if i["candidate_type"] == "new_scheme_notice" and "999999" in i["source_url"])
+    alert = next(i for i in items if i["candidate_type"] == "broken_url_alert" and i["scheme_id"] == sch_id)
+
+    # 1-click archive from broken URL alert hides the scheme
+    arch = client.post(f"/api/v1/admin/scheme-sync/{alert['id']}/archive-scheme", headers=admin_headers)
+    assert arch.status_code == 200
+
+    # Dismiss the notice
+    dis = client.post(f"/api/v1/admin/scheme-sync/{notice['id']}/dismiss", headers=admin_headers)
+    assert dis.status_code == 200
+
+    # Clean up test scheme
+    client.delete(f"/api/v1/admin/schemes/{sch_id}", headers=admin_headers)

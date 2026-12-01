@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.ai.providers import get_embedding_provider
 from app.core.database import get_db
 from app.core.rate_limit import cache_delete_prefix, enforce_rate_limit
+from app.core.source_sync import run_official_source_sync
 from app.core.security import (
     ADMIN_ROLES,
     ALL_ROLES,
@@ -29,6 +30,7 @@ from app.models.models import (
     OfficialSource,
     Scheme,
     SchemeScope,
+    SchemeSyncCandidate,
     SchemeVersion,
     State,
     User,
@@ -720,3 +722,100 @@ def delete_admin_scheme(
     db.commit()
     _invalidate_scheme_cache()
     return {"deleted": True, "slug": slug}
+
+
+@router.get("/scheme-sync/queue")
+def list_scheme_sync_queue(
+    actor: User = Depends(require_roles(*ADMIN_ROLES)),
+    db: Session = Depends(get_db),
+):
+    rows = (
+        db.query(SchemeSyncCandidate)
+        .order_by(SchemeSyncCandidate.status.asc(), SchemeSyncCandidate.created_at.desc())
+        .limit(50)
+        .all()
+    )
+    return {
+        "items": [
+            {
+                "id": str(r.id),
+                "candidate_type": r.candidate_type,
+                "source_name": r.source_name,
+                "title": r.title,
+                "summary": r.summary,
+                "source_url": r.source_url,
+                "scheme_id": str(r.scheme_id) if r.scheme_id else None,
+                "status": r.status,
+                "created_at": r.created_at.isoformat(),
+            }
+            for r in rows
+        ]
+    }
+
+
+@router.post(
+    "/scheme-sync/run",
+    dependencies=[Depends(enforce_rate_limit("admin_sync", 10))],
+)
+def trigger_scheme_sync(
+    request: Request,
+    actor: User = Depends(require_roles("super_admin", "approver", "reviewer")),
+    db: Session = Depends(get_db),
+):
+    result = run_official_source_sync(db)
+    _log_audit(db, actor, "official_source_sync_run", "scheme_sync", "manual", result, request)
+    db.commit()
+    return result
+
+
+@router.post(
+    "/scheme-sync/{candidate_id}/dismiss",
+    dependencies=[Depends(enforce_rate_limit("admin_ops", 60))],
+)
+def dismiss_scheme_sync_candidate(
+    candidate_id: uuid.UUID,
+    request: Request,
+    actor: User = Depends(require_roles("super_admin", "approver", "reviewer", "state_admin")),
+    db: Session = Depends(get_db),
+):
+    cand = db.query(SchemeSyncCandidate).filter(SchemeSyncCandidate.id == candidate_id).first()
+    if not cand:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sync candidate not found.")
+    cand.status = "dismissed"
+    cand.reviewed_by = actor.id
+    _log_audit(db, actor, "scheme_sync_dismissed", "scheme_sync", str(cand.id), {"url": cand.source_url}, request)
+    db.commit()
+    return {"id": str(cand.id), "status": cand.status}
+
+
+@router.post(
+    "/scheme-sync/{candidate_id}/archive-scheme",
+    dependencies=[Depends(enforce_rate_limit("admin_ops", 60))],
+)
+def archive_scheme_from_sync(
+    candidate_id: uuid.UUID,
+    request: Request,
+    actor: User = Depends(require_roles("super_admin", "approver", "state_admin")),
+    db: Session = Depends(get_db),
+):
+    cand = db.query(SchemeSyncCandidate).filter(SchemeSyncCandidate.id == candidate_id).first()
+    if not cand or not cand.scheme_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Linked scheme alert not found.")
+    scheme = _get_scheme_or_404_scoped(db, cand.scheme_id, actor)
+    scheme.information_status = "archived"
+    for ver in db.query(SchemeVersion).filter(SchemeVersion.scheme_id == scheme.id).all():
+        ver.status = "archived"
+    cand.status = "approved"
+    cand.reviewed_by = actor.id
+    _log_audit(
+        db,
+        actor,
+        "scheme_archived_via_sync",
+        "scheme",
+        str(scheme.id),
+        {"candidate_id": str(cand.id), "slug": scheme.slug},
+        request,
+    )
+    db.commit()
+    _invalidate_scheme_cache()
+    return {"id": str(cand.id), "scheme_id": str(scheme.id), "status": "archived"}

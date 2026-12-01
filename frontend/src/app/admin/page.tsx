@@ -14,6 +14,8 @@ export default function AdminDashboardPage() {
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [users, setUsers] = useState<any[]>([]);
   const [schemes, setSchemes] = useState<any[]>([]);
+  const [syncQueue, setSyncQueue] = useState<any[]>([]);
+  const [syncRunning, setSyncRunning] = useState(false);
   const [categories, setCategories] = useState<any[]>([]);
   const [statesList, setStatesList] = useState<any[]>([]);
   const [statusMsg, setStatusMsg] = useState("");
@@ -53,6 +55,7 @@ export default function AdminDashboardPage() {
       apiFetch("/admin/audit-logs", { token: accessToken }).then((r) => setAuditLogs(r.items || [])).catch(() => {});
       apiFetch("/admin/users", { token: accessToken }).then((r) => setUsers(r.items || [])).catch(() => {});
       apiFetch("/admin/schemes", { token: accessToken }).then((r) => setSchemes(r.items || [])).catch(() => {});
+      apiFetch("/admin/scheme-sync/queue", { token: accessToken }).then((r) => setSyncQueue(r.items || [])).catch(() => {});
       apiFetch("/categories").then((r) => setCategories(r.items || [])).catch(() => {});
       apiFetch("/states").then((r) => setStatesList(r.items || [])).catch(() => {});
     } catch (e: any) {
@@ -196,6 +199,42 @@ export default function AdminDashboardPage() {
     }
   };
 
+  const runOfficialSync = async () => {
+    setSyncRunning(true);
+    setErrMsg("");
+    setStatusMsg("");
+    try {
+      const res = await apiFetch("/admin/scheme-sync/run", { method: "POST", token: accessToken });
+      setStatusMsg(
+        `Official source check finished: ${res.new_notices || 0} new notice(s), ${res.broken_url_alerts || 0} broken/closed URL alert(s) queued for review.`
+      );
+      loadAll();
+    } catch (err: any) {
+      setErrMsg(err.message || "Official source check failed.");
+    } finally {
+      setSyncRunning(false);
+    }
+  };
+
+  const handleSyncAction = async (id: string, action: "dismiss" | "archive-scheme") => {
+    setErrMsg("");
+    setStatusMsg("");
+    try {
+      await apiFetch(`/admin/scheme-sync/${id}/${action}`, { method: "POST", token: accessToken });
+      setStatusMsg(action === "archive-scheme" ? "Scheme archived from pending alert." : "Queue item dismissed.");
+      loadAll();
+    } catch (err: any) {
+      setErrMsg(err.message || "Unable to process queue item.");
+    }
+  };
+
+  const prefillFromNotice = (item: any) => {
+    setSchTitle(item.title || "");
+    setSchUrl(item.source_url || "https://");
+    setSchSummary(item.summary || item.title || "");
+    setStatusMsg("Pre-filled Add Scheme form from official notice. Review details & click Add & Publish.");
+  };
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -228,6 +267,94 @@ export default function AdminDashboardPage() {
           ))}
         </div>
       )}
+
+      {/* Official Source Check & Pending Review Queue */}
+      <section className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-bold text-secondary">Official Source Check &amp; Pending Review Queue</h2>
+            <p className="text-xs text-muted">
+              Monitors official .gov.in feeds (PIB) and checks existing scheme portals. Nothing is auto-published — verify and act in one click.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={syncRunning}
+            onClick={runOfficialSync}
+            className="px-4 py-2 rounded-xl bg-secondary text-white text-xs sm:text-sm font-semibold hover:bg-slate-800 disabled:opacity-50"
+          >
+            {syncRunning ? "Checking Official Feeds..." : "Check Official Sources Now"}
+          </button>
+        </div>
+
+        {syncQueue.filter((q) => q.status === "pending").length === 0 ? (
+          <p className="text-xs text-muted bg-slate-50 border border-slate-200 rounded-xl p-4">
+            No pending official notices or broken-URL alerts right now.
+          </p>
+        ) : (
+          <div className="overflow-x-auto max-h-80">
+            <table className="w-full text-left text-xs sm:text-sm">
+              <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-muted">
+                <tr>
+                  <th className="px-3 py-2.5">Notice / Alert</th>
+                  <th className="px-3 py-2.5">Source</th>
+                  <th className="px-3 py-2.5">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {syncQueue
+                  .filter((q) => q.status === "pending")
+                  .map((q) => (
+                    <tr key={q.id}>
+                      <td className="px-3 py-2.5">
+                        <div className="font-medium text-secondary">{q.title}</div>
+                        {q.summary && <div className="text-xs text-muted line-clamp-2 mt-0.5">{q.summary}</div>}
+                        <a
+                          href={q.source_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-xs text-primary hover:underline break-all"
+                        >
+                          {q.source_url}
+                        </a>
+                      </td>
+                      <td className="px-3 py-2.5 text-xs">
+                        <span className="font-semibold text-secondary">{q.source_name}</span>
+                        <div className="text-muted uppercase mt-0.5">{q.candidate_type.replace(/_/g, " ")}</div>
+                      </td>
+                      <td className="px-3 py-2.5 flex flex-wrap gap-1.5">
+                        {q.candidate_type === "broken_url_alert" ? (
+                          <button
+                            type="button"
+                            onClick={() => handleSyncAction(q.id, "archive-scheme")}
+                            className="px-2.5 py-1 rounded bg-amber-50 text-amber-800 hover:bg-amber-100 text-xs font-semibold"
+                          >
+                            Archive Scheme
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => prefillFromNotice(q)}
+                            className="px-2.5 py-1 rounded bg-emerald-100 text-primary hover:bg-emerald-200 text-xs font-semibold"
+                          >
+                            Review &amp; Pre-fill
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleSyncAction(q.id, "dismiss")}
+                          className="px-2.5 py-1 rounded bg-slate-100 text-slate-700 hover:bg-slate-200 text-xs font-semibold"
+                        >
+                          Dismiss
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
 
       {/* Central & State Schemes Manager */}
       <section className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-5">

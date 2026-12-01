@@ -541,4 +541,19 @@ class ContactInquiry(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
+class SchemeSyncCandidate(Base):
+    __tablename__ = "scheme_sync_candidates"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    candidate_type: Mapped[str] = mapped_column(String(32), nullable=False, index=True)  # new_scheme_notice | broken_url_alert
+    source_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    summary: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    source_url: Mapped[str] = mapped_column(String(500), nullable=False)
+    scheme_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("schemes.id", ondelete="SET NULL"), nullable=True)
+    status: Mapped[str] = mapped_column(String(24), default="pending", nullable=False, index=True)  # pending | approved | dismissed
+    reviewed_by: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+
+
 Index("ix_knowledge_chunks_article_idx", KnowledgeChunk.article_id, KnowledgeChunk.chunk_index)
