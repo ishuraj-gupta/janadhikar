@@ -148,77 +148,144 @@ export default function HomePage() {
     <div>
       {/* 1. Hero Section */}
       <section className="bg-white border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-20">
-          <div className="max-w-3xl mx-auto text-center">
-            <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-primary text-xs font-semibold">
-              <CheckCircle2 className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
-              {t.hero.badge}
-            </span>
-            <h1 className="mt-5 text-3xl sm:text-5xl font-bold tracking-tight text-secondary leading-tight">
-              {t.hero.title}
-            </h1>
-            <p className="mt-5 text-base sm:text-lg text-muted leading-relaxed">
-              {t.hero.subtitle}
-            </p>
-          </div>
-
-          {/* Search Box: "What problem are you facing today?" */}
-          <form onSubmit={handleHeroSearch} className="mt-9 max-w-3xl mx-auto">
-            <label htmlFor="hero-problem-search" className="sr-only">
-              {t.hero.searchPlaceholder}
-            </label>
-            <div className="flex flex-col sm:flex-row gap-2.5 p-2 rounded-2xl bg-slate-50 border-2 border-slate-200 focus-within:border-primary shadow-sm">
-              <div className="flex items-center flex-1 px-3 gap-2.5">
-                <Search className="w-5 h-5 text-muted shrink-0" aria-hidden="true" />
-                <input
-                  id="hero-problem-search"
-                  type="text"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder={t.hero.searchPlaceholder}
-                  className="w-full bg-transparent py-2.5 text-sm sm:text-base text-ink placeholder:text-slate-400 focus:outline-none"
-                />
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16 lg:py-20">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+            <div className="lg:col-span-7">
+              <div className="inline-flex items-center gap-2 text-xs font-medium text-primary">
+                <CheckCircle2 className="w-4 h-4 text-primary shrink-0" strokeWidth={1.5} aria-hidden="true" />
+                <span>{t.hero.badge}</span>
               </div>
-              <button
-                type="submit"
-                className="px-6 py-3 rounded-xl bg-primary text-white font-semibold text-sm sm:text-base hover:bg-emerald-800 transition min-h-[44px] inline-flex items-center justify-center gap-2 shrink-0"
-              >
-                <span>{t.hero.searchCta}</span>
-                <ArrowRight className="w-4 h-4" aria-hidden="true" />
-              </button>
+              <h1 className="mt-4 text-3xl sm:text-4xl lg:text-5xl font-semibold tracking-tight text-secondary leading-[1.12]">
+                {t.hero.title}
+              </h1>
+              <p className="mt-4 text-base sm:text-lg text-muted leading-relaxed max-w-2xl">
+                {t.hero.subtitle}
+              </p>
+
+              {/* Search Box: "What problem are you facing today?" */}
+              <form onSubmit={handleHeroSearch} className="mt-8">
+                <label htmlFor="hero-problem-search" className="sr-only">
+                  {t.hero.searchPlaceholder}
+                </label>
+                <div className="flex flex-col sm:flex-row gap-2 p-2 rounded-xl bg-slate-50 border border-slate-300 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15 transition-colors duration-150">
+                  <div className="flex items-center flex-1 px-3 gap-2.5">
+                    <Search className="w-4 h-4 text-muted shrink-0" strokeWidth={1.5} aria-hidden="true" />
+                    <input
+                      id="hero-problem-search"
+                      type="text"
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                      placeholder={t.hero.searchPlaceholder}
+                      className="w-full bg-transparent py-2.5 text-sm sm:text-base text-ink placeholder:text-slate-400 focus:outline-none"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="px-5 py-2.5 rounded-lg bg-primary text-white font-semibold text-sm hover:bg-emerald-800 transition-colors duration-150 h-11 inline-flex items-center justify-center gap-2 shrink-0"
+                  >
+                    <span>{t.hero.searchCta}</span>
+                    <ArrowRight className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
+                  </button>
+                </div>
+              </form>
+
+              {/* Search Suggestions */}
+              <div className="mt-4 flex flex-wrap items-center gap-2">
+                {t.quickSuggestions.map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => router.push(`/assistant?q=${encodeURIComponent(s)}`)}
+                    className="text-xs px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 hover:border-primary hover:text-primary text-slate-700 transition-colors duration-150 text-left"
+                  >
+                    {s}
+                  </button>
+                ))}
+              </div>
+
+              {/* Focused Secondary Navigation */}
+              <div className="mt-7 flex flex-wrap items-center gap-4">
+                <Link
+                  href="/schemes"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg border border-slate-300 bg-white text-secondary text-sm font-semibold hover:bg-slate-50 transition-colors duration-150 h-11"
+                >
+                  <BookOpen className="w-4 h-4 text-primary" strokeWidth={1.5} aria-hidden="true" />
+                  <span>{t.hero.browseSchemesCta}</span>
+                </Link>
+                <Link
+                  href="/assistant"
+                  className="inline-flex items-center gap-1.5 text-sm font-medium text-secondary hover:text-primary transition-colors duration-150"
+                >
+                  <MessageSquare className="w-4 h-4 text-primary" strokeWidth={1.5} aria-hidden="true" />
+                  <span>{t.hero.askAiCta}</span>
+                  <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+                </Link>
+              </div>
             </div>
-          </form>
 
-          {/* Search Suggestions */}
-          <div className="mt-4 max-w-3xl mx-auto flex flex-wrap items-center justify-center gap-2">
-            {t.quickSuggestions.map((s) => (
-              <button
-                key={s}
-                type="button"
-                onClick={() => router.push(`/assistant?q=${encodeURIComponent(s)}`)}
-                className="text-xs px-3 py-1.5 rounded-full bg-white border border-slate-200 hover:border-primary hover:text-primary text-slate-600 transition"
-              >
-                {s}
-              </button>
-            ))}
-          </div>
+            {/* Right: Citizen Resolution Desk Preview */}
+            <div className="lg:col-span-5">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 sm:p-5">
+                <div className="rounded-lg bg-white border border-slate-200 p-4 space-y-4">
+                  <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                    <span className="text-xs font-medium text-secondary">
+                      {lang === "hi" ? "नागरिक सहायता डेस्क" : "Citizen Assistance Desk"}
+                    </span>
+                    <span className="text-xs text-muted tabular-nums">
+                      {featuredSchemes[0]?.last_verified_at
+                        ? `${lang === "hi" ? "सत्यापित" : "Verified"} · ${featuredSchemes[0].last_verified_at.slice(0, 10)}`
+                        : lang === "hi"
+                          ? "आधिकारिक .gov.in लिंक"
+                          : "Official .gov.in sources"}
+                    </span>
+                  </div>
 
-          {/* Dual CTA */}
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-            <Link
-              href="/assistant"
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-secondary text-white font-semibold hover:bg-slate-800 transition min-h-[44px]"
-            >
-              <MessageSquare className="w-4 h-4 text-emerald-400" aria-hidden="true" />
-              {t.hero.askAiCta}
-            </Link>
-            <Link
-              href="/schemes"
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl border border-slate-300 bg-white text-secondary font-semibold hover:bg-slate-50 transition min-h-[44px]"
-            >
-              <BookOpen className="w-4 h-4 text-primary" aria-hidden="true" />
-              {t.hero.browseSchemesCta}
-            </Link>
+                  {featuredSchemes[0] ? (
+                    <div className="space-y-3">
+                      <div className="text-sm font-semibold text-secondary">
+                        {lang === "hi" ? featuredSchemes[0].title_hi : featuredSchemes[0].title_en}
+                      </div>
+                      <p className="text-xs text-muted leading-relaxed line-clamp-3">
+                        {lang === "hi" ? featuredSchemes[0].summary_hi : featuredSchemes[0].summary_en}
+                      </p>
+                      <div className="pt-2 flex items-center justify-between border-t border-slate-100 text-xs">
+                        <Link
+                          href={`/schemes/${featuredSchemes[0].slug}`}
+                          className="font-medium text-primary hover:underline inline-flex items-center gap-1"
+                        >
+                          <span>{lang === "hi" ? "पात्रता व दस्तावेज़ देखें" : "Check eligibility & docs"}</span>
+                          <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.5} />
+                        </Link>
+                        <a
+                          href={featuredSchemes[0].official_application_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-muted hover:text-secondary inline-flex items-center gap-1"
+                        >
+                          <span>{lang === "hi" ? "पोर्टल" : "Official"}</span>
+                          <ExternalLink className="w-3 h-3" strokeWidth={1.5} />
+                        </a>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-3 text-xs text-muted">
+                      <div className="flex items-start gap-2.5">
+                        <span className="font-mono text-primary tabular-nums">01</span>
+                        <span>{lang === "hi" ? "अपनी समस्या या योजना का नाम लिखें" : "Describe your issue or scheme in English or Hindi"}</span>
+                      </div>
+                      <div className="flex items-start gap-2.5">
+                        <span className="font-mono text-primary tabular-nums">02</span>
+                        <span>{lang === "hi" ? "पात्रता व आवश्यक दस्तावेज़ जांचें" : "Check verified eligibility and required documents"}</span>
+                      </div>
+                      <div className="flex items-start gap-2.5">
+                        <span className="font-mono text-primary tabular-nums">03</span>
+                        <span>{lang === "hi" ? "आवेदन पत्र तैयार करें और .gov.in पर जाएं" : "Prepare a formal draft and open the official portal"}</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -227,14 +294,14 @@ export default function HomePage() {
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
           <div>
-            <h2 className="text-2xl sm:text-3xl font-bold text-secondary">
+            <h2 className="text-2xl sm:text-3xl font-semibold text-secondary tracking-tight">
               {t.sections.categoriesTitle}
             </h2>
             <p className="text-muted mt-1">{t.sections.categoriesSub}</p>
           </div>
           <Link href="/problems" className="text-sm font-semibold text-primary hover:underline inline-flex items-center gap-1">
             {lang === "hi" ? "सभी समस्या श्रेणियां देखें" : "Explore all 9 problem workflows"}
-            <ArrowRight className="w-4 h-4" />
+            <ArrowRight className="w-4 h-4" strokeWidth={1.5} />
           </Link>
         </div>
 
@@ -245,13 +312,13 @@ export default function HomePage() {
               <Link
                 key={m.href}
                 href={m.href}
-                className="group bg-white border border-slate-200 rounded-2xl p-5 shadow-sm hover:border-primary hover:shadow-md transition flex flex-col justify-between"
+                className="group ja-card p-5 hover:border-primary transition-colors duration-150 flex flex-col justify-between"
               >
                 <div>
-                  <div className="w-11 h-11 rounded-xl bg-emerald-50 text-primary flex items-center justify-center group-hover:bg-primary group-hover:text-white transition">
-                    <Icon className="w-5 h-5" aria-hidden="true" />
+                  <div className="w-10 h-10 rounded-lg bg-emerald-50 text-primary flex items-center justify-center group-hover:bg-primary group-hover:text-white transition-colors duration-150">
+                    <Icon className="w-5 h-5" strokeWidth={1.5} aria-hidden="true" />
                   </div>
-                  <h3 className="mt-4 font-bold text-base text-secondary group-hover:text-primary transition">
+                  <h3 className="mt-4 font-semibold text-base text-secondary group-hover:text-primary transition-colors duration-150">
                     {lang === "hi" ? m.titleHi : m.titleEn}
                   </h3>
                   <p className="mt-1.5 text-sm text-muted leading-relaxed">
@@ -260,7 +327,7 @@ export default function HomePage() {
                 </div>
                 <span className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-primary">
                   {lang === "hi" ? "मॉड्यूल खोलें" : "Open module"}
-                  <ArrowRight className="w-3.5 h-3.5" />
+                  <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.5} />
                 </span>
               </Link>
             );
@@ -273,28 +340,32 @@ export default function HomePage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
             <div>
-              <h2 className="text-2xl sm:text-3xl font-bold text-secondary">
+              <h2 className="text-2xl sm:text-3xl font-semibold text-secondary tracking-tight">
                 {t.sections.schemesTitle}
               </h2>
               <p className="text-muted mt-1">{t.sections.schemesSub}</p>
             </div>
             <Link href="/schemes" className="text-sm font-semibold text-primary hover:underline inline-flex items-center gap-1">
               {lang === "hi" ? "पूर्ण योजना निर्देशिका" : "Browse full directory"}
-              <ArrowRight className="w-4 h-4" />
+              <ArrowRight className="w-4 h-4" strokeWidth={1.5} />
             </Link>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {featuredSchemes.map((s) => (
-              <div key={s.id} className="border border-slate-200 rounded-2xl p-5 bg-slate-50/40 flex flex-col justify-between">
+              <div key={s.id} className="border border-slate-200 rounded-xl p-5 bg-slate-50/40 flex flex-col justify-between">
                 <div>
                   <div className="flex items-center justify-between text-xs">
-                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-primary font-semibold uppercase">
+                    <span className="ja-badge bg-emerald-50 text-primary capitalize">
                       {s.scheme_type}
                     </span>
-                    <span className="text-muted">Verified {s.last_verified_at?.slice(0, 10)}</span>
+                    {s.last_verified_at && (
+                      <span className="text-muted tabular-nums">
+                        {lang === "hi" ? "सत्यापित" : "Verified"} · {s.last_verified_at.slice(0, 10)}
+                      </span>
+                    )}
                   </div>
-                  <h3 className="mt-3 font-bold text-lg text-secondary">
+                  <h3 className="mt-3 font-semibold text-lg text-secondary leading-snug">
                     {lang === "hi" ? s.title_hi : s.title_en}
                   </h3>
                   <p className="mt-2 text-sm text-muted line-clamp-3">
@@ -303,15 +374,15 @@ export default function HomePage() {
                 </div>
                 <div className="mt-5 pt-3 border-t border-slate-200 flex items-center justify-between">
                   <Link href={`/schemes/${s.slug}`} className="text-sm font-semibold text-primary hover:underline">
-                    {lang === "hi" ? "पात्रता व दस्तावेज़" : "Eligibility & Docs →"}
+                    {lang === "hi" ? "पात्रता व दस्तावेज़" : "Eligibility & docs"}
                   </Link>
                   <a
                     href={s.official_application_url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-xs font-medium text-secondary hover:text-primary"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-secondary hover:text-primary transition-colors duration-150"
                   >
-                    Official <ExternalLink className="w-3.5 h-3.5" />
+                    {lang === "hi" ? "आधिकारिक" : "Official"} <ExternalLink className="w-3.5 h-3.5" strokeWidth={1.5} />
                   </a>
                 </div>
               </div>
@@ -322,7 +393,7 @@ export default function HomePage() {
 
       {/* 4. How JanAdhikar Works */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
-        <h2 className="text-2xl sm:text-3xl font-bold text-secondary text-center mb-10">
+        <h2 className="text-2xl sm:text-3xl font-semibold text-secondary text-center mb-10 tracking-tight">
           {t.sections.howItWorksTitle}
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -349,9 +420,9 @@ export default function HomePage() {
               descHi: "आवश्यक दस्तावेज़ सूची के साथ हिंदी/अंग्रेजी आवेदन PDF बनाएं और सीधे आधिकारिक पोर्टल खोलें।",
             },
           ].map((item) => (
-            <div key={item.step} className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
-              <span className="text-xs font-bold text-accent tracking-widest">STEP {item.step}</span>
-              <h3 className="mt-2 font-bold text-lg text-secondary">
+            <div key={item.step} className="ja-card p-6">
+              <span className="text-xs font-mono font-medium text-primary tabular-nums">Step {item.step}</span>
+              <h3 className="mt-2 font-semibold text-lg text-secondary">
                 {lang === "hi" ? item.titleHi : item.titleEn}
               </h3>
               <p className="mt-2 text-sm text-muted leading-relaxed">
@@ -366,10 +437,10 @@ export default function HomePage() {
       <section className="bg-secondary text-white py-14">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-2 gap-10 items-center">
           <div>
-            <span className="text-emerald-400 text-xs font-semibold uppercase tracking-wider">
+            <span className="text-emerald-300 text-xs font-medium">
               {t.sections.trustTitle}
             </span>
-            <h2 className="mt-2 text-2xl sm:text-3xl font-bold">
+            <h2 className="mt-2 text-2xl sm:text-3xl font-semibold tracking-tight">
               {lang === "hi"
                 ? "हर उत्तर आधिकारिक स्रोतों और सत्यापन तिथि से प्रमाणित"
                 : "Source-backed answers with zero fabrication"}
@@ -382,27 +453,27 @@ export default function HomePage() {
             <div className="mt-6 flex flex-wrap gap-3">
               <Link
                 href="/sources"
-                className="px-5 py-2.5 rounded-xl bg-accent text-white font-semibold text-sm hover:bg-emerald-600 transition"
+                className="px-5 py-2.5 rounded-lg bg-primary text-white font-semibold text-sm hover:bg-emerald-800 transition-colors duration-150"
               >
                 {lang === "hi" ? "सत्यापन रजिस्ट्री देखें" : "Inspect Sources & Registry"}
               </Link>
               <Link
                 href="/mission"
-                className="px-5 py-2.5 rounded-xl border border-slate-600 text-slate-200 font-semibold text-sm hover:bg-slate-800 transition"
+                className="px-5 py-2.5 rounded-lg border border-slate-600 text-slate-200 font-semibold text-sm hover:bg-slate-800 transition-colors duration-150"
               >
                 {lang === "hi" ? "हमारा मिशन" : "Read Our Mission"}
               </Link>
             </div>
           </div>
 
-          <div className="bg-slate-900/80 border border-slate-700 rounded-2xl p-6">
+          <div className="bg-slate-900/80 border border-slate-700 rounded-xl p-6">
             <div className="flex items-center justify-between mb-4">
-              <h3 className="font-bold text-lg flex items-center gap-2">
-                <MapPin className="w-5 h-5 text-emerald-400" aria-hidden="true" />
+              <h3 className="font-semibold text-lg flex items-center gap-2">
+                <MapPin className="w-5 h-5 text-emerald-300" strokeWidth={1.5} aria-hidden="true" />
                 {t.sections.directoryTitle}
               </h3>
-              <Link href="/directory" className="text-xs font-semibold text-emerald-400 hover:underline">
-                View All 36 →
+              <Link href="/directory" className="text-xs font-semibold text-emerald-300 hover:underline tabular-nums">
+                {lang === "hi" ? "सभी 36 देखें" : "View all 36"}
               </Link>
             </div>
             <label htmlFor="home-state-select" className="block text-xs text-slate-300 mb-2">

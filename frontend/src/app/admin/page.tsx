@@ -7,13 +7,16 @@ import { useApp } from "@/context/AppContext";
 import { apiFetch } from "@/lib/api";
 
 export default function AdminDashboardPage() {
-  const { user, accessToken, authReady } = useApp();
+  const { user, accessToken, authReady, lang } = useApp();
   const [analytics, setAnalytics] = useState<any>(null);
   const [reviews, setReviews] = useState<any[]>([]);
   const [reports, setReports] = useState<any[]>([]);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [users, setUsers] = useState<any[]>([]);
   const [schemes, setSchemes] = useState<any[]>([]);
+  const [schemeQuery, setSchemeQuery] = useState("");
+  const [schemeStatusFilter, setSchemeStatusFilter] = useState("all");
+  const [userQuery, setUserQuery] = useState("");
   const [syncQueue, setSyncQueue] = useState<any[]>([]);
   const [syncRunning, setSyncRunning] = useState(false);
   const [categories, setCategories] = useState<any[]>([]);
@@ -71,20 +74,37 @@ export default function AdminDashboardPage() {
   }, [authReady, accessToken, user?.role]);
 
   if (!authReady) {
-    return <div className="max-w-3xl mx-auto px-4 py-14 text-center text-sm text-muted">Verifying administrative access...</div>;
+    return (
+      <div className="max-w-3xl mx-auto px-4 py-14 text-center text-sm text-muted">
+        {lang === "hi" ? "प्रशासनिक पहुंच सत्यापित की जा रही है..." : "Verifying administrative access..."}
+      </div>
+    );
   }
 
   if (!user || user.role === "citizen") {
     return (
-      <div className="max-w-3xl mx-auto px-4 py-14 text-center space-y-4">
-        <ShieldCheck className="w-10 h-10 text-secondary mx-auto" />
-        <h1 className="text-2xl font-bold text-secondary">Restricted Administrative Console</h1>
-        <p className="text-sm text-muted">
-          Role-based access control requires an authorized editorial, reviewer, approver, or admin role.
-        </p>
-        <Link href="/login" className="inline-block px-5 py-2.5 rounded-xl bg-secondary text-white text-sm font-semibold">
-          Sign In with Admin Credentials
-        </Link>
+      <div className="max-w-3xl mx-auto px-4 py-14">
+        <div className="ja-card p-8 text-center space-y-4">
+          <div className="w-11 h-11 rounded-lg bg-slate-100 text-secondary mx-auto flex items-center justify-center">
+            <ShieldCheck className="w-5 h-5" strokeWidth={1.5} />
+          </div>
+          <h1 className="text-2xl font-semibold text-secondary tracking-tight">
+            {lang === "hi" ? "प्रतिबंधित प्रशासनिक कंसोल" : "Restricted Administrative Console"}
+          </h1>
+          <p className="text-sm text-muted max-w-xl mx-auto leading-relaxed">
+            {lang === "hi"
+              ? "भूमिका-आधारित पहुंच नियंत्रण (RBAC) के लिए अधिकृत संपादक, समीक्षक, अनुमोदक या एडमिन भूमिका आवश्यक है।"
+              : "Role-based access control requires an authorized editorial, reviewer, approver, or admin role."}
+          </p>
+          <div className="flex flex-wrap justify-center gap-3 pt-1">
+            <Link href="/login" className="ja-btn-primary bg-secondary hover:bg-slate-800">
+              {lang === "hi" ? "एडमिन साइन इन" : "Sign In with Admin Credentials"}
+            </Link>
+            <Link href="/" className="ja-btn-secondary">
+              {lang === "hi" ? "मुख्य पृष्ठ" : "Return Home"}
+            </Link>
+          </div>
+        </div>
       </div>
     );
   }
@@ -235,44 +255,73 @@ export default function AdminDashboardPage() {
     setStatusMsg("Pre-filled Add Scheme form from official notice. Review details & click Add & Publish.");
   };
 
+  const filteredSchemes = schemes.filter((sch) => {
+    const matchesStatus = schemeStatusFilter === "all" || sch.version_status === schemeStatusFilter;
+    const q = schemeQuery.trim().toLowerCase();
+    const matchesQuery =
+      !q ||
+      (sch.title_en || "").toLowerCase().includes(q) ||
+      (sch.official_application_url || "").toLowerCase().includes(q) ||
+      (sch.state_codes || []).join(" ").toLowerCase().includes(q);
+    return matchesStatus && matchesQuery;
+  });
+
+  const filteredUsers = users.filter((u) => {
+    const q = userQuery.trim().toLowerCase();
+    return !q || (u.email || "").toLowerCase().includes(q) || (u.role || "").toLowerCase().includes(q);
+  });
+
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-6">
+      <div className="ja-card p-6 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <span className="text-xs font-bold uppercase tracking-wider text-primary">RBAC Governance Console</span>
-          <h1 className="text-3xl font-bold text-secondary">JanAdhikar Admin & Verification</h1>
+          <span className="ja-badge bg-emerald-50 text-primary">
+            {lang === "hi" ? "RBAC शासन कंसोल" : "RBAC Governance Console"}
+          </span>
+          <h1 className="text-2xl sm:text-3xl font-semibold text-secondary tracking-tight mt-2">
+            {lang === "hi" ? "जनअधिकार एडमिन एवं सत्यापन कंसोल" : "JanAdhikar Admin & Verification"}
+          </h1>
           <p className="text-xs text-muted mt-1">
-            Signed in as <strong>{user.full_name}</strong> · Role: <span className="uppercase font-bold text-primary">{user.role}</span>
+            {lang === "hi" ? "साइन इन:" : "Signed in as"} <strong className="font-semibold text-secondary">{user.full_name}</strong> ·{" "}
+            {lang === "hi" ? "भूमिका:" : "Role:"} <span className="font-semibold text-primary capitalize">{user.role.replace(/_/g, " ")}</span>
           </p>
+        </div>
+        <div className="flex flex-wrap gap-2 text-xs">
+          <a href="#sync-queue" className="ja-btn-secondary h-9 px-3 text-xs">{lang === "hi" ? "समीक्षा कतार" : "Source Queue"}</a>
+          <a href="#schemes-mgr" className="ja-btn-secondary h-9 px-3 text-xs">{lang === "hi" ? "योजना प्रबंधक" : "Schemes"}</a>
+          <a href="#kb-workflow" className="ja-btn-secondary h-9 px-3 text-xs">{lang === "hi" ? "ज्ञान सत्यापन" : "Knowledge"}</a>
+          <a href="#reports-audit" className="ja-btn-secondary h-9 px-3 text-xs">{lang === "hi" ? "रिपोर्ट व ऑडिट" : "Reports & Audit"}</a>
         </div>
       </div>
 
-      {statusMsg && <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-primary">{statusMsg}</div>}
-      {errMsg && <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-sm text-red-700">{errMsg}</div>}
+      {statusMsg && <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-sm text-primary">{statusMsg}</div>}
+      {errMsg && <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-danger">{errMsg}</div>}
 
       {/* Analytics Cards */}
       {analytics && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
           {[
-            ["Published KB", analytics.articles_published],
-            ["Pending Review", analytics.articles_pending_review],
-            ["Verified Schemes", analytics.schemes_count],
-            ["States & UTs", analytics.states_count],
-            ["Open Reports", analytics.open_reports],
+            [lang === "hi" ? "प्रकाशित ज्ञान लेख" : "Published KB", analytics.articles_published],
+            [lang === "hi" ? "समीक्षा लंबित" : "Pending Review", analytics.articles_pending_review],
+            [lang === "hi" ? "सत्यापित योजनाएं" : "Verified Schemes", analytics.schemes_count],
+            [lang === "hi" ? "राज्य व UT" : "States & UTs", analytics.states_count],
+            [lang === "hi" ? "खुली रिपोर्ट" : "Open Reports", analytics.open_reports],
           ].map(([label, val]) => (
-            <div key={String(label)} className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+            <div key={String(label)} className="ja-card p-4">
               <div className="text-xs text-muted">{label}</div>
-              <div className="text-2xl font-bold text-secondary mt-1">{val}</div>
+              <div className="text-2xl font-semibold text-secondary tabular-nums mt-1">{val}</div>
             </div>
           ))}
         </div>
       )}
 
       {/* Official Source Check & Pending Review Queue */}
-      <section className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
+      <section id="sync-queue" className="ja-card p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-lg font-bold text-secondary">Official Source Check &amp; Pending Review Queue</h2>
+            <h2 className="text-lg font-semibold text-secondary">
+              {lang === "hi" ? "आधिकारिक स्रोत जांच एवं समीक्षा कतार" : "Official Source Check & Pending Review Queue"}
+            </h2>
             <p className="text-xs text-muted">
               Monitors official .gov.in feeds (PIB) and checks existing scheme portals. Nothing is auto-published — verify and act in one click.
             </p>
@@ -357,17 +406,42 @@ export default function AdminDashboardPage() {
       </section>
 
       {/* Central & State Schemes Manager */}
-      <section className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-5">
+      <section id="schemes-mgr" className="ja-card p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-lg font-bold text-secondary">Central &amp; State Schemes Manager</h2>
+            <h2 className="text-lg font-semibold text-secondary">
+              {lang === "hi" ? "केंद्र एवं राज्य योजना प्रबंधक" : "Central & State Schemes Manager"}
+            </h2>
             <p className="text-xs text-muted">
-              Add newly launched verified schemes (requires an official https:// link) or archive/delete discontinued schemes.
+              {lang === "hi"
+                ? "सत्यापित नई योजनाएं जोड़ें (आधिकारिक https:// लिंक आवश्यक) या बंद योजनाओं को संग्रह/हटाएं।"
+                : "Add newly launched verified schemes (requires an official https:// link) or archive/delete discontinued schemes."}
             </p>
           </div>
-          <span className="text-xs font-semibold text-primary bg-emerald-50 px-2.5 py-1 rounded-full">
-            {schemes.length} Total Schemes
+          <span className="ja-badge bg-emerald-50 text-primary tabular-nums">
+            {filteredSchemes.length} / {schemes.length} {lang === "hi" ? "योजनाएं" : "Schemes"}
           </span>
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-3">
+          <input
+            type="text"
+            value={schemeQuery}
+            onChange={(e) => setSchemeQuery(e.target.value)}
+            placeholder={lang === "hi" ? "योजना, राज्य कोड या URL खोजें" : "Filter schemes by name, state code, or URL"}
+            className="ja-input sm:flex-1"
+          />
+          <select
+            value={schemeStatusFilter}
+            onChange={(e) => setSchemeStatusFilter(e.target.value)}
+            aria-label="Filter schemes by status"
+            className="ja-input sm:w-44"
+          >
+            <option value="all">{lang === "hi" ? "सभी स्थितियां" : "All statuses"}</option>
+            <option value="published">{lang === "hi" ? "प्रकाशित" : "Published"}</option>
+            <option value="archived">{lang === "hi" ? "संग्रहीत (Archived)" : "Archived"}</option>
+            <option value="draft">{lang === "hi" ? "ड्राफ्ट" : "Draft"}</option>
+          </select>
         </div>
 
         <form onSubmit={createScheme} className="grid grid-cols-1 md:grid-cols-2 gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
@@ -479,7 +553,7 @@ export default function AdminDashboardPage() {
 
         <div className="overflow-x-auto max-h-96">
           <table className="w-full text-left text-xs sm:text-sm">
-            <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-muted">
+            <thead className="bg-slate-50 border-b border-slate-200 text-xs text-muted font-medium">
               <tr>
                 <th className="px-3 py-2.5">Scheme</th>
                 <th className="px-3 py-2.5">Scope</th>
@@ -488,7 +562,7 @@ export default function AdminDashboardPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {schemes.map((sch) => (
+              {filteredSchemes.map((sch) => (
                 <tr key={sch.id}>
                   <td className="px-3 py-2.5">
                     <div className="font-medium text-secondary">{sch.title_en}</div>
@@ -501,11 +575,11 @@ export default function AdminDashboardPage() {
                       {sch.official_application_url}
                     </a>
                   </td>
-                  <td className="px-3 py-2.5 uppercase text-xs">
+                  <td className="px-3 py-2.5 capitalize text-xs">
                     {sch.scheme_type}
                     {sch.state_codes?.length > 0 ? ` (${sch.state_codes.join(", ")})` : ""}
                   </td>
-                  <td className="px-3 py-2.5 uppercase text-xs font-semibold text-primary">
+                  <td className="px-3 py-2.5 capitalize text-xs font-semibold text-primary">
                     {sch.version_status}
                   </td>
                   <td className="px-3 py-2.5 flex flex-wrap gap-1.5">
@@ -513,7 +587,7 @@ export default function AdminDashboardPage() {
                       <button
                         type="button"
                         onClick={() => schemeAction(sch.id, "archive")}
-                        className="px-2.5 py-1 rounded bg-amber-50 text-amber-800 hover:bg-amber-100 text-xs font-semibold"
+                        className="px-2.5 py-1 rounded-md bg-amber-50 text-amber-800 hover:bg-amber-100 text-xs font-semibold transition-colors duration-150"
                       >
                         Archive
                       </button>
@@ -521,7 +595,7 @@ export default function AdminDashboardPage() {
                       <button
                         type="button"
                         onClick={() => schemeAction(sch.id, "publish")}
-                        className="px-2.5 py-1 rounded bg-emerald-100 text-primary hover:bg-emerald-200 text-xs font-semibold"
+                        className="px-2.5 py-1 rounded-md bg-emerald-100 text-primary hover:bg-emerald-200 text-xs font-semibold transition-colors duration-150"
                       >
                         Publish
                       </button>
@@ -530,7 +604,7 @@ export default function AdminDashboardPage() {
                       <button
                         type="button"
                         onClick={() => schemeAction(sch.id, "delete")}
-                        className="px-2.5 py-1 rounded bg-red-50 text-red-700 hover:bg-red-100 text-xs font-semibold"
+                        className="px-2.5 py-1 rounded-md bg-red-50 text-danger hover:bg-red-100 text-xs font-semibold transition-colors duration-150"
                       >
                         Delete
                       </button>
@@ -544,13 +618,15 @@ export default function AdminDashboardPage() {
       </section>
 
       {/* Editorial Workflow Table (Separation of Duties Enforced) */}
-      <section className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
-        <h2 className="text-lg font-bold text-secondary">
-          Knowledge Verification Workflow (Author ≠ Approver Enforced)
+      <section id="kb-workflow" className="ja-card p-6 space-y-4">
+        <h2 className="text-lg font-semibold text-secondary">
+          {lang === "hi"
+            ? "ज्ञान सत्यापन कार्यप्रवाह (लेखक ≠ अनुमोदक)"
+            : "Knowledge Verification Workflow (Author ≠ Approver Enforced)"}
         </h2>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs sm:text-sm">
-            <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-muted">
+            <thead className="bg-slate-50 border-b border-slate-200 text-xs text-muted font-medium">
               <tr>
                 <th className="px-3 py-2.5">Title</th>
                 <th className="px-3 py-2.5">Status</th>
@@ -562,8 +638,8 @@ export default function AdminDashboardPage() {
               {reviews.map((r) => (
                 <tr key={r.id}>
                   <td className="px-3 py-2.5 font-medium text-secondary">{r.title_en}</td>
-                  <td className="px-3 py-2.5 uppercase text-xs font-semibold text-primary">{r.status}</td>
-                  <td className="px-3 py-2.5">v{r.version}</td>
+                  <td className="px-3 py-2.5 capitalize text-xs font-semibold text-primary">{r.status.replace(/_/g, " ")}</td>
+                  <td className="px-3 py-2.5 tabular-nums">v{r.version}</td>
                   <td className="px-3 py-2.5 flex flex-wrap gap-1.5">
                     {r.status === "draft" && (
                       <button
@@ -601,9 +677,11 @@ export default function AdminDashboardPage() {
       </section>
 
       {/* Create Draft + Reports */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <section className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-3">
-          <h2 className="text-lg font-bold text-secondary">Author New Knowledge Article Draft</h2>
+      <div id="reports-audit" className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <section className="ja-card p-6 space-y-3">
+          <h2 className="text-lg font-semibold text-secondary">
+            {lang === "hi" ? "नया ज्ञान लेख ड्राफ्ट बनाएं" : "Author New Knowledge Article Draft"}
+          </h2>
           <form onSubmit={createDraft} className="space-y-3">
             <input
               type="text"
@@ -659,22 +737,25 @@ export default function AdminDashboardPage() {
           </form>
         </section>
 
-        <section className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-3">
-          <h2 className="text-lg font-bold text-secondary">Incorrect Info Reports & Audit Trail</h2>
+        <section className="ja-card p-6 space-y-3">
+          <h2 className="text-lg font-semibold text-secondary">
+            {lang === "hi" ? "गलत जानकारी रिपोर्ट एवं ऑडिट लॉग" : "Incorrect Info Reports & Audit Trail"}
+          </h2>
           <div className="space-y-2 max-h-56 overflow-y-auto">
             {reports.length === 0 ? (
-              <p className="text-xs text-muted">No open citizen reports.</p>
+              <p className="text-xs text-muted">{lang === "hi" ? "कोई खुली नागरिक रिपोर्ट नहीं।" : "No open citizen reports."}</p>
             ) : (
               reports.map((rep) => (
-                <div key={rep.id} className="p-3 rounded-xl border border-slate-200 text-xs flex items-center justify-between gap-2">
+                <div key={rep.id} className="p-3 rounded-lg border border-slate-200 text-xs flex items-center justify-between gap-2">
                   <div>
-                    <div className="font-bold text-secondary">{rep.reason}</div>
+                    <div className="font-semibold text-secondary">{rep.reason}</div>
                     <div className="text-muted">{rep.details}</div>
                   </div>
                   <select
                     value={rep.status}
                     onChange={(e) => updateReport(rep.id, e.target.value)}
-                    className="rounded border border-slate-300 px-2 py-1 bg-white"
+                    aria-label="Report status"
+                    className="rounded-lg border border-slate-300 px-2 py-1 bg-white"
                   >
                     <option value="open">Open</option>
                     <option value="investigating">Investigating</option>
@@ -686,24 +767,37 @@ export default function AdminDashboardPage() {
             )}
           </div>
 
-          <h3 className="font-bold text-sm text-secondary pt-3 border-t border-slate-100">Recent Security Audit Logs</h3>
+          <h3 className="font-semibold text-sm text-secondary pt-3 border-t border-slate-100">
+            {lang === "hi" ? "हाल के सुरक्षा ऑडिट लॉग" : "Recent Security Audit Logs"}
+          </h3>
           <div className="space-y-1.5 max-h-48 overflow-y-auto text-xs">
             {auditLogs.slice(0, 10).map((l) => (
-              <div key={l.id} className="p-2 rounded bg-slate-50 border border-slate-100 flex justify-between">
-                <span><strong>{l.action}</strong> ({l.resource_type})</span>
-                <span className="text-muted">{l.created_at?.slice(0, 19).replace("T", " ")}</span>
+              <div key={l.id} className="p-2 rounded-lg bg-slate-50 border border-slate-100 flex justify-between gap-2">
+                <span><strong className="font-semibold text-secondary">{l.action}</strong> ({l.resource_type})</span>
+                <span className="text-muted tabular-nums shrink-0">{l.created_at?.slice(0, 19).replace("T", " ")}</span>
               </div>
             ))}
           </div>
 
           {users.length > 0 && (
-            <div className="pt-3 border-t border-slate-100">
-              <h3 className="font-bold text-sm text-secondary mb-2">RBAC Users ({users.length})</h3>
+            <div className="pt-3 border-t border-slate-100 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-semibold text-sm text-secondary tabular-nums">
+                  {lang === "hi" ? `RBAC उपयोगकर्ता (${filteredUsers.length})` : `RBAC Users (${filteredUsers.length})`}
+                </h3>
+                <input
+                  type="text"
+                  value={userQuery}
+                  onChange={(e) => setUserQuery(e.target.value)}
+                  placeholder={lang === "hi" ? "ईमेल या भूमिका खोजें" : "Filter by email or role"}
+                  className="ja-input py-1.5 text-xs w-48"
+                />
+              </div>
               <div className="space-y-1 text-xs max-h-36 overflow-y-auto">
-                {users.map((u) => (
+                {filteredUsers.map((u) => (
                   <div key={u.id} className="flex justify-between py-1 border-b border-slate-100">
-                    <span>{u.email}</span>
-                    <span className="font-semibold text-primary">{u.role}</span>
+                    <span className="truncate">{u.email}</span>
+                    <span className="font-semibold text-primary capitalize shrink-0">{u.role.replace(/_/g, " ")}</span>
                   </div>
                 ))}
               </div>

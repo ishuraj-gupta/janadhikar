@@ -214,7 +214,7 @@ export default function RegisterPage() {
         </div>
 
         {/* Step progress indicator */}
-        <div className={`grid ${instantActivation ? "grid-cols-2" : emailOnlyOtp ? "grid-cols-3" : "grid-cols-4"} gap-1.5 text-[11px] font-semibold text-center`}>
+        <div className={`grid ${instantActivation ? "grid-cols-2" : emailOnlyOtp ? "grid-cols-3" : "grid-cols-2 sm:grid-cols-4"} gap-1.5 text-[11px] font-semibold text-center`}>
           {stepItems.map((item, idx) => (
             <div
               key={item.n}

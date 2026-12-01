@@ -36,12 +36,12 @@ export function CountryPhoneInput({
       <label htmlFor={id} className="block text-xs font-semibold text-secondary mb-1">
         {label} {required ? "*" : ""}
       </label>
-      <div className="flex gap-2">
+      <div className="flex flex-col sm:flex-row gap-2">
         <select
           aria-label="Country calling code"
           value={countryCode}
           onChange={(e) => onCountryCodeChange(e.target.value)}
-          className="w-36 shrink-0 rounded-xl border border-slate-300 px-2.5 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-primary"
+          className="w-full sm:w-36 shrink-0 rounded-xl border border-slate-300 px-2.5 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-primary"
         >
           {COUNTRY_CODES.map((c) => (
             <option key={c.code} value={c.code}>

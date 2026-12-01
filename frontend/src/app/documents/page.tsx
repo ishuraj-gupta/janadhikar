@@ -96,7 +96,14 @@ function DocumentGeneratorInner() {
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
       <div className="no-print">
-        <h1 className="text-3xl font-bold text-secondary">
+        <div className="mb-2">
+          <span className="ja-badge bg-slate-100 text-secondary">
+            {lang === "hi"
+              ? "सूचनात्मक ड्राफ्ट टेम्पलेट · आधिकारिक सरकारी फॉर्म नहीं"
+              : "Informational draft template · Not an official govt form"}
+          </span>
+        </div>
+        <h1 className="text-3xl font-semibold text-secondary tracking-tight">
           {lang === "hi" ? "आवेदन एवं शिकायत पत्र जनरेटर" : "Application & Document Generator"}
         </h1>
         <p className="text-muted mt-2">
@@ -137,25 +144,27 @@ function DocumentGeneratorInner() {
         )}
 
         <div className="mt-4 bg-amber-50 border border-amber-200 rounded-xl p-3 flex items-start gap-2.5 text-xs text-amber-900">
-          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+          <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" strokeWidth={1.5} />
           <span>
-            Never enter Aadhaar numbers, OTPs, banking PINs, or account passwords. Local-first generation with strict safety validation.
+            {lang === "hi"
+              ? "कभी भी आधार नंबर, OTP, बैंकिंग पिन या पासवर्ड दर्ज न करें। सख्त सुरक्षा जांच के साथ स्थानीय-प्रथम ड्राफ्ट निर्माण।"
+              : "Never enter Aadhaar numbers, OTPs, banking PINs, or account passwords. Local-first generation with strict safety validation."}
           </span>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         {/* Form Panel */}
-        <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-5 no-print">
+        <div className="lg:col-span-5 ja-card p-6 space-y-5 no-print">
           <div>
             <label htmlFor="tpl-select" className="block text-sm font-semibold text-secondary mb-1.5">
-              Select Document Template
+              {lang === "hi" ? "दस्तावेज़ टेम्पलेट चुनें" : "Select Document Template"}
             </label>
             <select
               id="tpl-select"
               value={selectedSlug}
               onChange={(e) => setSelectedSlug(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-primary"
+              className="ja-input"
             >
               {templates.map((t) => (
                 <option key={t.slug} value={t.slug}>
@@ -166,13 +175,15 @@ function DocumentGeneratorInner() {
           </div>
 
           <div>
-            <span className="block text-sm font-semibold text-secondary mb-1.5">Template Language</span>
+            <span className="block text-sm font-semibold text-secondary mb-1.5">
+              {lang === "hi" ? "पत्र की भाषा" : "Template Language"}
+            </span>
             <div className="flex gap-2">
               <button
                 type="button"
                 onClick={() => setDocLang("en")}
-                className={`flex-1 py-2 rounded-xl text-sm font-semibold border ${
-                  docLang === "en" ? "bg-primary text-white border-primary" : "bg-white text-secondary border-slate-300"
+                className={`flex-1 py-2 rounded-lg text-sm font-semibold border transition-colors duration-150 ${
+                  docLang === "en" ? "bg-primary text-white border-primary" : "bg-white text-secondary border-slate-300 hover:bg-slate-50"
                 }`}
               >
                 English
@@ -180,8 +191,8 @@ function DocumentGeneratorInner() {
               <button
                 type="button"
                 onClick={() => setDocLang("hi")}
-                className={`flex-1 py-2 rounded-xl text-sm font-semibold border ${
-                  docLang === "hi" ? "bg-primary text-white border-primary" : "bg-white text-secondary border-slate-300"
+                className={`flex-1 py-2 rounded-lg text-sm font-semibold border transition-colors duration-150 ${
+                  docLang === "hi" ? "bg-primary text-white border-primary" : "bg-white text-secondary border-slate-300 hover:bg-slate-50"
                 }`}
               >
                 हिन्दी (Hindi)
@@ -195,28 +206,34 @@ function DocumentGeneratorInner() {
                 <div key={f.key}>
                   <label className="block text-xs font-semibold text-secondary mb-1">
                     {docLang === "hi" ? f.label_hi : f.label_en}
-                    {f.required && <span className="text-red-600"> *</span>}
+                    {f.required && <span className="text-danger"> *</span>}
                   </label>
                   <input
                     type="text"
                     required={!!f.required}
                     value={fields[f.key] || ""}
                     onChange={(e) => setFields({ ...fields, [f.key]: e.target.value })}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                    className="ja-input"
                   />
                 </div>
               ))}
 
               {error && (
-                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">{error}</div>
+                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-danger">{error}</div>
               )}
 
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-3 rounded-xl bg-primary text-white font-semibold text-sm hover:bg-emerald-800 transition min-h-[44px]"
+                className="ja-btn-primary w-full h-11"
               >
-                {loading ? "Generating..." : "Generate Editable Preview"}
+                {loading
+                  ? lang === "hi"
+                    ? "तैयार हो रहा है..."
+                    : "Generating..."
+                  : lang === "hi"
+                    ? "संपादन योग्य पूर्वावलोकन बनाएं"
+                    : "Generate Editable Preview"}
               </button>
             </form>
           )}
@@ -224,19 +241,19 @@ function DocumentGeneratorInner() {
 
         {/* Editable Print-Ready Preview */}
         <div className="lg:col-span-7 space-y-5">
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm print-document-sheet space-y-4">
+          <div className="ja-card p-6 print-document-sheet space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3 no-print">
-              <h2 className="font-bold text-lg text-secondary">
-                {previewTitle || "Document Preview"}
+              <h2 className="font-semibold text-lg text-secondary">
+                {previewTitle || (lang === "hi" ? "दस्तावेज़ पूर्वावलोकन" : "Document Preview")}
               </h2>
               {previewText && (
                 <div className="flex gap-2">
                   <button
                     type="button"
                     onClick={() => window.print()}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-secondary text-white text-xs font-semibold hover:bg-slate-800"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-secondary text-white text-xs font-semibold hover:bg-slate-800 transition-colors duration-150"
                   >
-                    <Printer className="w-3.5 h-3.5" /> Print / Save PDF
+                    <Printer className="w-3.5 h-3.5" strokeWidth={1.5} /> {lang === "hi" ? "प्रिंट / PDF सहेजें" : "Print / Save PDF"}
                   </button>
                   <button
                     type="button"

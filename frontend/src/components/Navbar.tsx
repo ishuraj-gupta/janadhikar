@@ -70,16 +70,16 @@ export function Navbar() {
 
       {/* Main Navigation Bar */}
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2 sm:gap-4">
-        <Link href="/" className="flex items-center gap-2 sm:gap-2.5 min-w-0 group focus:outline-none focus:ring-2 focus:ring-primary rounded-lg p-1">
+        <Link href="/" className="flex items-center gap-2.5 min-w-0 focus:outline-none focus:ring-2 focus:ring-primary rounded-lg p-1">
           <JanAdhikarLogoMark
             size={36}
-            className="shrink-0 transition-transform duration-200 group-hover:scale-105 drop-shadow-sm"
+            className="shrink-0"
           />
           <div className="min-w-0">
-            <span className="block font-bold text-base sm:text-lg tracking-tight text-secondary leading-none truncate">
+            <span className="block font-semibold text-base sm:text-lg tracking-tight text-secondary leading-none truncate">
               {t.brand}
             </span>
-            <span className="block text-[10px] sm:text-[11px] font-medium text-primary mt-0.5 truncate">{t.tagline}</span>
+            <span className="block text-xs font-normal text-primary mt-1 leading-none truncate">{t.tagline}</span>
           </div>
         </Link>
 
@@ -90,7 +90,7 @@ export function Navbar() {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`px-3 py-2 rounded-lg text-sm font-medium transition min-h-[40px] inline-flex items-center ${
+                className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors duration-150 h-9 inline-flex items-center ${
                   active
                     ? "bg-emerald-50 text-primary font-semibold"
                     : "text-ink hover:bg-slate-100"
@@ -107,15 +107,15 @@ export function Navbar() {
             <>
               <Link
                 href="/dashboard"
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium border border-slate-200 hover:bg-slate-50 text-secondary min-h-[40px]"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium border border-slate-200 hover:bg-slate-50 text-secondary h-9 transition-colors duration-150"
               >
-                <User className="w-4 h-4 text-primary" aria-hidden="true" />
+                <User className="w-4 h-4 text-primary" strokeWidth={1.5} aria-hidden="true" />
                 <span>{t.nav.dashboard}</span>
               </Link>
               {isAdmin && (
                 <Link
                   href="/admin"
-                  className="inline-flex items-center px-3 py-2 rounded-lg text-sm font-semibold bg-secondary text-white hover:bg-slate-800 min-h-[40px]"
+                  className="inline-flex items-center px-3 py-2 rounded-lg text-sm font-semibold bg-secondary text-white hover:bg-slate-800 h-9 transition-colors duration-150"
                 >
                   {t.nav.admin}
                 </Link>
@@ -123,41 +123,41 @@ export function Navbar() {
               <button
                 type="button"
                 onClick={logout}
-                className="p-2 rounded-lg text-muted hover:text-red-600 hover:bg-red-50 min-h-[40px] min-w-[40px] inline-flex items-center justify-center"
+                className="p-2 rounded-lg text-muted hover:text-red-600 hover:bg-red-50 h-9 w-9 inline-flex items-center justify-center transition-colors duration-150"
                 title="Sign out"
                 aria-label="Sign out"
               >
-                <LogOut className="w-4 h-4" />
+                <LogOut className="w-4 h-4" strokeWidth={1.5} />
               </button>
             </>
           ) : (
             <Link
               href="/login"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold bg-primary text-white hover:bg-emerald-800 transition min-h-[40px]"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold bg-primary text-white hover:bg-emerald-800 transition-colors duration-150 h-9"
             >
-              <Globe className="w-4 h-4" aria-hidden="true" />
+              <Globe className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
               <span>{t.nav.login}</span>
             </Link>
           )}
         </div>
 
-        <div className="lg:hidden flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div className="lg:hidden flex items-center gap-2 shrink-0">
           {!user && (
             <Link
               href="/login"
-              className="inline-flex items-center justify-center px-2.5 sm:px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-primary text-white hover:bg-emerald-800 transition min-h-[38px] whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-primary text-white hover:bg-emerald-800 transition-colors duration-150 h-9 whitespace-nowrap shrink-0"
             >
               {t.nav.login}
             </Link>
           )}
           <button
             type="button"
-            className="p-2 rounded-lg border border-slate-200 text-secondary min-h-[40px] min-w-[40px] inline-flex items-center justify-center shrink-0"
+            className="p-2 rounded-lg border border-slate-200 text-secondary h-10 w-10 inline-flex items-center justify-center shrink-0 transition-colors duration-150 hover:bg-slate-50"
             onClick={() => setMobileOpen(!mobileOpen)}
             aria-expanded={mobileOpen}
             aria-label="Toggle navigation menu"
           >
-            {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            {mobileOpen ? <X className="w-5 h-5" strokeWidth={1.5} /> : <Menu className="w-5 h-5" strokeWidth={1.5} />}
           </button>
         </div>
       </div>

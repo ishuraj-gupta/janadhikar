@@ -91,14 +91,28 @@ export default function UserDashboardPage() {
 
   if (!user) {
     return (
-      <div className="max-w-3xl mx-auto px-4 py-14 text-center space-y-4">
-        <h1 className="text-2xl font-bold text-secondary">Citizen Dashboard</h1>
-        <p className="text-sm text-muted">
-          Sign in to manage saved conversations, personal case trackers, generated document history, verified contacts, and DPDP privacy controls.
-        </p>
-        <Link href="/login" className="inline-block px-5 py-2.5 rounded-xl bg-primary text-white text-sm font-semibold">
-          Sign In
-        </Link>
+      <div className="max-w-3xl mx-auto px-4 py-14">
+        <div className="ja-card p-8 text-center space-y-4">
+          <div className="w-11 h-11 rounded-lg bg-emerald-50 text-primary mx-auto flex items-center justify-center">
+            <ShieldCheck className="w-5 h-5" strokeWidth={1.5} aria-hidden="true" />
+          </div>
+          <h1 className="text-2xl font-semibold text-secondary tracking-tight">
+            {lang === "hi" ? "नागरिक डैशबोर्ड" : "Citizen Dashboard"}
+          </h1>
+          <p className="text-sm text-muted max-w-xl mx-auto leading-relaxed">
+            {lang === "hi"
+              ? "सहेजी गई बातचीत, व्यक्तिगत केस ट्रैकर, दस्तावेज़ इतिहास, सत्यापित संपर्क और DPDP गोपनीयता नियंत्रण प्रबंधित करने के लिए साइन इन करें।"
+              : "Sign in to manage saved conversations, personal case trackers, generated document history, verified contacts, and DPDP privacy controls."}
+          </p>
+          <div className="flex flex-wrap justify-center gap-3 pt-1">
+            <Link href="/login" className="ja-btn-primary">
+              {lang === "hi" ? "साइन इन करें" : "Sign In"}
+            </Link>
+            <Link href="/schemes" className="ja-btn-secondary">
+              {lang === "hi" ? "योजनाएं देखें" : "Explore Schemes"}
+            </Link>
+          </div>
+        </div>
       </div>
     );
   }
@@ -330,71 +344,114 @@ export default function UserDashboardPage() {
   const u = profileData?.user || user;
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
-      <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm flex flex-wrap items-center justify-between gap-4">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-bold text-secondary">Welcome, {u.full_name}</h1>
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-6">
+      <div className="ja-card p-6 flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-1.5">
+          <h1 className="text-2xl font-semibold text-secondary tracking-tight">
+            {lang === "hi" ? `नागरिक डैशबोर्ड · ${u.full_name}` : `Citizen Dashboard · ${u.full_name}`}
+          </h1>
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
             <span>{u.email}</span>
             {u.email_verified ? (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">
-                <CheckCircle2 className="w-3 h-3" /> Email Verified
+              <span className="ja-badge bg-emerald-50 text-primary">
+                <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={1.5} /> {lang === "hi" ? "ईमेल सत्यापित" : "Email verified"}
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 font-semibold">
-                Email Unverified
+              <span className="ja-badge bg-amber-50 text-warning">
+                {lang === "hi" ? "ईमेल असत्यापित" : "Email unverified"}
               </span>
             )}
             {u.phone_number && (
               <span>· {u.phone_number}</span>
             )}
             {u.phone_verified ? (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">
-                <CheckCircle2 className="w-3 h-3" /> Mobile Verified
+              <span className="ja-badge bg-emerald-50 text-primary">
+                <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={1.5} /> {lang === "hi" ? "मोबाइल सत्यापित" : "Mobile verified"}
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 font-semibold">
-                Mobile Not Added
+              <span className="ja-badge bg-slate-100 text-muted">
+                {lang === "hi" ? "मोबाइल नहीं जुड़ा" : "Mobile not added"}
               </span>
             )}
-            <span>· Role: {u.role}</span>
+            <span className="capitalize">· {lang === "hi" ? "भूमिका:" : "Role:"} {u.role}</span>
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
             onClick={() => saveLanguagePref(lang === "en" ? "hi" : "en")}
-            className="px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-secondary hover:bg-slate-50"
+            className="ja-btn-secondary h-9 px-3 text-xs"
           >
-            Switch Default Language ({lang === "en" ? "EN → HI" : "HI → EN"})
+            {lang === "hi" ? "भाषा बदलें (HI → EN)" : "Switch Language (EN → HI)"}
           </button>
           <button
             type="button"
             onClick={exportData}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-secondary hover:bg-slate-50"
+            className="ja-btn-secondary h-9 px-3 text-xs"
           >
-            <Download className="w-3.5 h-3.5" /> Export My Data (DPDP)
+            <Download className="w-3.5 h-3.5" strokeWidth={1.5} /> {lang === "hi" ? "डेटा निर्यात (DPDP)" : "Export Data (DPDP)"}
           </button>
           <button
             type="button"
             onClick={deleteAccount}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-red-50 text-red-700 text-xs font-semibold hover:bg-red-100"
+            className="inline-flex items-center gap-1.5 px-3 py-2 h-9 rounded-lg bg-red-50 text-danger text-xs font-semibold hover:bg-red-100 transition-colors duration-150"
           >
-            <Trash2 className="w-3.5 h-3.5" /> Delete Account
+            <Trash2 className="w-3.5 h-3.5" strokeWidth={1.5} /> {lang === "hi" ? "खाता हटाएं" : "Delete Account"}
           </button>
         </div>
       </div>
 
-      {msg && <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-primary text-xs font-medium">{msg}</div>}
-      {errMsg && <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium">{errMsg}</div>}
-      {loading && <div className="text-sm text-muted">Loading your dashboard...</div>}
+      {/* Real Citizen Overview & Quick Shortcuts */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        {[
+          {
+            label: lang === "hi" ? "सहेजे गए केस" : "Tracked Cases",
+            value: cases.length,
+            href: "#case-tracker",
+            action: lang === "hi" ? "केस देखें" : "Manage cases",
+          },
+          {
+            label: lang === "hi" ? "AI बातचीत" : "Saved AI Chats",
+            value: profileData?.saved_conversations?.length ?? 0,
+            href: "/assistant",
+            action: lang === "hi" ? "AI सहायक खोलें" : "Open AI Assistant",
+          },
+          {
+            label: lang === "hi" ? "तैयार दस्तावेज़" : "Drafted Documents",
+            value: profileData?.generated_documents?.length ?? 0,
+            href: "/documents",
+            action: lang === "hi" ? "नया पत्र बनाएं" : "Create draft",
+          },
+          {
+            label: lang === "hi" ? "सक्रिय सत्र" : "Active Sessions",
+            value: sessions.length,
+            href: "/schemes",
+            action: lang === "hi" ? "योजनाएं खोजें" : "Explore schemes",
+          },
+        ].map((stat) => (
+          <div key={stat.label} className="ja-card p-4 flex flex-col justify-between gap-2">
+            <div>
+              <div className="text-xs text-muted">{stat.label}</div>
+              <div className="text-2xl font-semibold text-secondary tabular-nums mt-1">{stat.value}</div>
+            </div>
+            <Link href={stat.href} className="text-xs font-semibold text-primary hover:underline">
+              {stat.action}
+            </Link>
+          </div>
+        ))}
+      </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+      {msg && <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-primary text-xs font-medium">{msg}</div>}
+      {errMsg && <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-danger text-xs font-medium">{errMsg}</div>}
+      {loading && <div className="text-sm text-muted">{lang === "hi" ? "डैशबोर्ड लोड हो रहा है..." : "Loading your dashboard..."}</div>}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Personal Case Tracker */}
-        <div className="lg:col-span-7 space-y-6">
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-4">
-            <h2 className="text-lg font-bold text-secondary flex items-center gap-2">
-              <FolderKanban className="w-5 h-5 text-primary" /> Personal Case Tracker
+        <div id="case-tracker" className="lg:col-span-7 space-y-6">
+          <div className="ja-card p-6 space-y-4">
+            <h2 className="text-lg font-semibold text-secondary flex items-center gap-2">
+              <FolderKanban className="w-5 h-5 text-primary" strokeWidth={1.5} />
+              <span>{lang === "hi" ? "व्यक्तिगत केस ट्रैकर" : "Personal Case Tracker"}</span>
             </h2>
             <form onSubmit={createCase} className="space-y-3">
               <input
@@ -402,42 +459,45 @@ export default function UserDashboardPage() {
                 required
                 value={caseTitle}
                 onChange={(e) => setCaseTitle(e.target.value)}
-                placeholder="Case title (e.g., Father's Old Age Pension Delay Follow-up)"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                placeholder={lang === "hi" ? "केस शीर्षक (उदा. वृद्धावस्था पेंशन देरी)" : "Case title (e.g., Father's Old Age Pension Delay Follow-up)"}
+                className="ja-input"
               />
               <textarea
                 rows={2}
                 value={caseSummary}
                 onChange={(e) => setCaseSummary(e.target.value)}
-                placeholder="Summary / official portal reference notes (do not store Aadhaar/OTP)"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                placeholder={lang === "hi" ? "सारांश / आधिकारिक पोर्टल नोट्स (आधार या OTP न लिखें)" : "Summary / official portal reference notes (do not store Aadhaar/OTP)"}
+                className="ja-input"
               />
               <button
                 type="submit"
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-white text-xs font-semibold hover:bg-emerald-800"
+                className="ja-btn-primary h-9 px-4 text-xs"
               >
-                <Plus className="w-3.5 h-3.5" /> Add Personal Case
+                <Plus className="w-3.5 h-3.5" strokeWidth={1.5} /> {lang === "hi" ? "नया केस जोड़ें" : "Add Personal Case"}
               </button>
             </form>
 
             <div className="space-y-3 pt-2">
               {cases.length === 0 ? (
-                <p className="text-xs text-muted">No tracked cases yet.</p>
+                <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 text-xs text-muted">
+                  {lang === "hi" ? "अभी कोई केस सहेजा नहीं गया है। ऊपर अपना पहला फॉलो-अप जोड़ें।" : "No tracked cases yet. Add your first follow-up above."}
+                </div>
               ) : (
                 cases.map((c) => (
-                  <div key={c.id} className="border border-slate-200 rounded-xl p-4 bg-slate-50/50 space-y-2">
-                    <div className="flex items-start justify-between gap-2">
+                  <div key={c.id} className="border border-slate-200 rounded-lg p-4 bg-slate-50/50 space-y-2">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
                       <div>
-                        <h3 className="font-bold text-sm text-secondary">{c.title}</h3>
+                        <h3 className="font-semibold text-sm text-secondary">{c.title}</h3>
                         <p className="text-xs text-muted mt-0.5">{c.summary}</p>
                       </div>
                       <select
                         value={c.status}
                         onChange={(e) => updateCaseStatus(c.id, e.target.value)}
-                        className="rounded-lg border border-slate-300 px-2 py-1 text-xs bg-white"
+                        aria-label="Case status"
+                        className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-primary"
                       >
-                        <option value="open">Open</option>
-                        <option value="in_progress">In Progress</option>
+                        <option value="open">{lang === "hi" ? "खुला (Open)" : "Open"}</option>
+                        <option value="in_progress">{lang === "hi" ? "प्रगति पर" : "In Progress"}</option>
                         <option value="waiting_govt">Waiting Govt</option>
                         <option value="resolved">Resolved</option>
                         <option value="closed">Closed</option>
@@ -635,15 +695,17 @@ export default function UserDashboardPage() {
 
         {/* Right Column: Sessions, Security Events, Saved Conversations & Docs */}
         <div className="lg:col-span-5 space-y-5">
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-3">
+          <div className="ja-card p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-bold text-secondary">Active Sessions ({sessions.length})</h2>
+              <h2 className="font-semibold text-secondary tabular-nums">
+                {lang === "hi" ? `सक्रिय सत्र (${sessions.length})` : `Active Sessions (${sessions.length})`}
+              </h2>
               <button
                 type="button"
                 onClick={logoutAllDevices}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:underline"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-danger hover:underline"
               >
-                <LogOut className="w-3.5 h-3.5" /> Sign Out All
+                <LogOut className="w-3.5 h-3.5" strokeWidth={1.5} /> {lang === "hi" ? "सभी से साइन आउट" : "Sign Out All"}
               </button>
             </div>
             {sessions.length ? (
@@ -652,74 +714,80 @@ export default function UserDashboardPage() {
                   <li key={s.id} className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
                     <div>
                       <div className="font-semibold text-secondary">
-                        Method: {s.auth_method} {s.is_current ? "(Current)" : ""}
+                        {lang === "hi" ? "विधि:" : "Method:"} {s.auth_method} {s.is_current ? (lang === "hi" ? "(वर्तमान)" : "(Current)") : ""}
                       </div>
-                      <div className="text-muted">
-                        Last active: {s.last_seen_at?.slice(0, 16).replace("T", " ")}
+                      <div className="text-muted tabular-nums">
+                        {lang === "hi" ? "अंतिम सक्रिय:" : "Last active:"} {s.last_seen_at?.slice(0, 16).replace("T", " ")}
                       </div>
                     </div>
                     {!s.is_current && (
                       <button
                         type="button"
                         onClick={() => revokeSession(s.id)}
-                        className="text-red-600 font-semibold hover:underline"
+                        className="text-danger font-semibold hover:underline"
                       >
-                        Revoke
+                        {lang === "hi" ? "हटाएं" : "Revoke"}
                       </button>
                     )}
                   </li>
                 ))}
               </ul>
             ) : (
-              <p className="text-xs text-muted">No active sessions listed.</p>
+              <p className="text-xs text-muted">{lang === "hi" ? "कोई सक्रिय सत्र नहीं मिला।" : "No active sessions listed."}</p>
             )}
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-3">
-            <h2 className="font-bold text-secondary">Recent Security Events</h2>
+          <div className="ja-card p-5 space-y-3">
+            <h2 className="font-semibold text-secondary">
+              {lang === "hi" ? "हाल की सुरक्षा गतिविधियां" : "Recent Security Events"}
+            </h2>
             {profileData?.security_events?.length ? (
               <ul className="space-y-1.5 text-xs">
                 {profileData.security_events.slice(0, 6).map((ev: any) => (
                   <li key={ev.id} className="p-2 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
                     <span className="font-medium text-secondary">{ev.event_type}</span>
-                    <span className="text-muted">{ev.created_at?.slice(0, 10)} · {ev.outcome}</span>
+                    <span className="text-muted tabular-nums">{ev.created_at?.slice(0, 10)} · {ev.outcome}</span>
                   </li>
                 ))}
               </ul>
             ) : (
-              <p className="text-xs text-muted">No recent security events.</p>
+              <p className="text-xs text-muted">{lang === "hi" ? "कोई हाल की सुरक्षा गतिविधि नहीं।" : "No recent security events."}</p>
             )}
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-3">
-            <h2 className="font-bold text-secondary">Saved AI Conversations</h2>
+          <div className="ja-card p-5 space-y-3">
+            <h2 className="font-semibold text-secondary">
+              {lang === "hi" ? "सहेजी गई AI बातचीत" : "Saved AI Conversations"}
+            </h2>
             {profileData?.saved_conversations?.length ? (
               <ul className="space-y-2 text-xs">
                 {profileData.saved_conversations.map((cv: any) => (
                   <li key={cv.id} className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
                     <div className="font-semibold text-secondary">{cv.title}</div>
-                    <div className="text-muted mt-0.5">{cv.updated_at?.slice(0, 10)} · {cv.language.toUpperCase()}</div>
+                    <div className="text-muted mt-0.5 tabular-nums">{cv.updated_at?.slice(0, 10)} · {cv.language.toUpperCase()}</div>
                   </li>
                 ))}
               </ul>
             ) : (
-              <p className="text-xs text-muted">No saved conversations yet.</p>
+              <p className="text-xs text-muted">{lang === "hi" ? "अभी कोई बातचीत सहेजी नहीं गई है।" : "No saved conversations yet."}</p>
             )}
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-3">
-            <h2 className="font-bold text-secondary">Generated Document History</h2>
+          <div className="ja-card p-5 space-y-3">
+            <h2 className="font-semibold text-secondary">
+              {lang === "hi" ? "दस्तावेज़ निर्माण इतिहास" : "Generated Document History"}
+            </h2>
             {profileData?.generated_documents?.length ? (
               <ul className="space-y-2 text-xs">
                 {profileData.generated_documents.map((doc: any) => (
                   <li key={doc.id} className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
                     <div className="font-semibold text-secondary">{doc.title}</div>
-                    <div className="text-muted mt-0.5">{doc.created_at?.slice(0, 10)} · {doc.language.toUpperCase()}</div>
+                    <div className="text-muted mt-0.5 tabular-nums">{doc.created_at?.slice(0, 10)} · {doc.language.toUpperCase()}</div>
                   </li>
                 ))}
               </ul>
             ) : (
-              <p className="text-xs text-muted">No saved document drafts yet.</p>
+              <p className="text-xs text-muted">{lang === "hi" ? "अभी कोई दस्तावेज़ ड्राफ्ट नहीं है।" : "No saved document drafts yet."}</p>
             )}
           </div>
         </div>

@@ -3,7 +3,7 @@ export type Lang = "en" | "hi";
 export const UI_TEXT = {
   en: {
     brand: "JANADHIKAR",
-    tagline: "Your Rights. Your Solutions.",
+    tagline: "Your Rights · Your Solutions",
     independentNotice:
       "Independent Citizen Assistance Platform — Not an Official Government Website",
     skipToContent: "Skip to main content",
@@ -21,7 +21,7 @@ export const UI_TEXT = {
     },
     hero: {
       badge: "Verified Information · Bilingual AI · All 28 States & 8 UTs",
-      title: "Understand your rights, public schemes, and exact solutions.",
+      title: "Understand your rights, public schemes, and exact solutions",
       subtitle:
         "JanAdhikar helps Indian citizens diagnose delayed pensions, scholarships, PM-KISAN & DBT issues, discover verified welfare schemes, and prepare formal applications — without visiting the wrong office.",
       searchPlaceholder: "What problem are you facing today?",
@@ -56,7 +56,7 @@ export const UI_TEXT = {
   },
   hi: {
     brand: "जनअधिकार",
-    tagline: "आपके अधिकार। आपके समाधान।",
+    tagline: "आपके अधिकार · आपके समाधान",
     independentNotice:
       "स्वतंत्र नागरिक सहायता मंच — यह कोई आधिकारिक सरकारी वेबसाइट नहीं है",
     skipToContent: "मुख्य सामग्री पर जाएं",
@@ -74,7 +74,7 @@ export const UI_TEXT = {
     },
     hero: {
       badge: "सत्यापित जानकारी · द्विभाषी AI · सभी 28 राज्य व 8 केंद्र शासित प्रदेश",
-      title: "अपने अधिकार, सरकारी योजनाएं और सही समाधान सरलता से समझें।",
+      title: "अपने अधिकार, सरकारी योजनाएं और सही समाधान सरलता से समझें",
       subtitle:
         "जनअधिकार भारतीय नागरिकों को रुकी पेंशन, छात्रवृत्ति, पीएम-किसान, DBT समस्याओं की जांच करने, सत्यापित योजनाएं खोजने और आवेदन पत्र तैयार करने में मदद करता है — बिना गलत कार्यालयों के चक्कर लगाए।",
       searchPlaceholder: "आज आपको क्या समस्या आ रही है?",
