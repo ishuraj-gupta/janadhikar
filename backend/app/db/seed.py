@@ -1485,7 +1485,7 @@ def sync_verified_flagship_schemes(db: Session) -> int:
             "slug": "odisha-subhadra-yojana",
             "category": "pensions",
             "type": "state",
-            "state": "OR",
+            "state": "OD",
             "dept": "Women & Child Development Department, Govt. of Odisha",
             "url": "https://subhadra.odisha.gov.in/",
             "domain": "subhadra.odisha.gov.in",
@@ -1548,7 +1548,16 @@ def sync_verified_flagship_schemes(db: Session) -> int:
 
     added = 0
     for item in flagships:
-        if db.query(Scheme).filter(Scheme.slug == item["slug"]).first():
+        existing_sc = db.query(Scheme).filter(Scheme.slug == item["slug"]).first()
+        if existing_sc:
+            if item["state"] and item["state"] in state_by_code:
+                target_st = state_by_code[item["state"]]
+                for sc_scope in db.query(SchemeScope).filter(SchemeScope.scheme_id == existing_sc.id).all():
+                    if sc_scope.state_id is None and sc_scope.is_national:
+                        sc_scope.is_national = False
+                        sc_scope.state_id = target_st.id
+                        sc_scope.coverage_notes = f"State-specific verified scheme for {target_st.name_en}."
+                        added += 1
             continue
         source = db.query(OfficialSource).filter(OfficialSource.base_url == item["url"]).first()
         if not source:
