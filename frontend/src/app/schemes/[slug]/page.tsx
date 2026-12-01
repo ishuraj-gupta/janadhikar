@@ -15,6 +15,13 @@ const SCHEME_SLUGS = [
   "up-postmatric-scholarship",
   "mahadbt-maharashtra-scholarships",
   "pm-awas-yojana-gramin",
+  "jharkhand-mukhyamantri-maiya-samman-yojana",
+  "mp-mukhyamantri-ladli-behna-yojana",
+  "up-mukhyamantri-kanya-sumangala-yojana",
+  "bihar-student-credit-card-yojana",
+  "odisha-subhadra-yojana",
+  "karnataka-gruha-lakshmi-scheme",
+  "pm-surya-ghar-muft-bijli-yojana",
 ];
 
 export function generateStaticParams() {
