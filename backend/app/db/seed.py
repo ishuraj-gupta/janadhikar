@@ -1384,3 +1384,232 @@ def seed_all(db: Session) -> None:
         )
 
     db.commit()
+
+
+def sync_verified_flagship_schemes(db: Session) -> int:
+    """Idempotently add verified Central & State flagship schemes if missing (safe on existing DBs)."""
+    now = datetime.now(timezone.utc)
+    default_cat = db.query(Category).filter(Category.slug == "pensions").first() or db.query(Category).first()
+    if not default_cat:
+        return 0
+
+    cat_by_slug = {c.slug: c for c in db.query(Category).all()}
+    state_by_code = {s.code: s for s in db.query(State).all()}
+
+    flagships = [
+        {
+            "slug": "jharkhand-mukhyamantri-maiya-samman-yojana",
+            "category": "pensions",
+            "type": "state",
+            "state": "JH",
+            "dept": "Department of Women, Child Development & Social Security, Govt. of Jharkhand",
+            "url": "https://mmmsy.jharkhand.gov.in/",
+            "domain": "mmmsy.jharkhand.gov.in",
+            "target": "women",
+            "featured": True,
+            "title_en": "Jharkhand Mukhyamantri Maiya Samman Yojana (MMMSY)",
+            "title_hi": "झारखंड मुख्यमंत्री मंईयां सम्मान योजना",
+            "summary_en": "Direct monthly financial assistance scheme for eligible women residents of Jharkhand aged 18 to 50 years.",
+            "summary_hi": "झारखंड की 18 से 50 वर्ष आयु की पात्र महिला निवासियों के लिए प्रत्यक्ष मासिक वित्तीय सहायता योजना।",
+            "benefits_en": "Monthly Direct Benefit Transfer (DBT) financial assistance into Aadhaar-linked bank account.",
+            "benefits_hi": "आधार-लिंक्ड बैंक खाते में प्रतिमाह प्रत्यक्ष लाभ अंतरण (DBT) सहायता।",
+            "elig_en": "Permanent women resident of Jharkhand aged 18–50 years with Aadhaar-seeded bank account and valid ration/residence proof, not covered by excluded government/tax categories.",
+            "elig_hi": "झारखंड की 18–50 वर्ष की स्थायी महिला निवासी जिनका आधार-सीडेड बैंक खाता हो।",
+            "proc_en": "Apply online via mmmsy.jharkhand.gov.in or at local Pragya Kendra / Panchayat / Ward camp with Aadhaar, bank passbook, and ration card.",
+            "proc_hi": "आधार, बैंक पासबुक और राशन कार्ड के साथ mmmsy.jharkhand.gov.in या नजदीकी प्रज्ञा केंद्र / पंचायत शिविर में आवेदन करें।",
+        },
+        {
+            "slug": "mp-mukhyamantri-ladli-behna-yojana",
+            "category": "pensions",
+            "type": "state",
+            "state": "MP",
+            "dept": "Women & Child Development Department, Govt. of Madhya Pradesh",
+            "url": "https://cmladlibahna.mp.gov.in/",
+            "domain": "cmladlibahna.mp.gov.in",
+            "target": "women",
+            "featured": True,
+            "title_en": "Madhya Pradesh Mukhyamantri Ladli Behna Yojana",
+            "title_hi": "मध्य प्रदेश मुख्यमंत्री लाड़ली बहना योजना",
+            "summary_en": "Monthly economic independence and nutrition support for eligible women residents of Madhya Pradesh.",
+            "summary_hi": "मध्य प्रदेश की पात्र महिला निवासियों के आर्थिक स्वावलंबन और पोषण के लिए मासिक सहायता योजना।",
+            "benefits_en": "Monthly DBT assistance credited directly to the beneficiary's Aadhaar-enabled bank account.",
+            "benefits_hi": "लाभार्थी के आधार-सक्षम बैंक खाते में प्रतिमाह DBT सहायता।",
+            "elig_en": "Married/widowed/divorced/abandoned women residents of Madhya Pradesh within notified age and family income limits.",
+            "elig_hi": "निर्धारित आयु एवं पारिवारिक आय सीमा के अंतर्गत मध्य प्रदेश की पात्र महिला निवासी।",
+            "proc_en": "Check Samagra ID & Aadhaar e-KYC status on cmladlibahna.mp.gov.in and apply through authorized Gram Panchayat / Ward camps.",
+            "proc_hi": "cmladlibahna.mp.gov.in पर समग्र आईडी व आधार e-KYC स्थिति जांचें और ग्राम पंचायत/वार्ड शिविर से आवेदन करें।",
+        },
+        {
+            "slug": "up-mukhyamantri-kanya-sumangala-yojana",
+            "category": "education",
+            "type": "state",
+            "state": "UP",
+            "dept": "Department of Women & Child Development, Govt. of Uttar Pradesh",
+            "url": "https://mksy.up.gov.in/women_welfare/",
+            "domain": "mksy.up.gov.in",
+            "target": "students",
+            "featured": False,
+            "title_en": "UP Mukhyamantri Kanya Sumangala Yojana",
+            "title_hi": "उ.प्र. मुख्यमंत्री कन्या सुमंगला योजना",
+            "summary_en": "Six-stage conditional cash transfer supporting girl child birth, immunization, and education in Uttar Pradesh.",
+            "summary_hi": "उत्तर प्रदेश में बालिकाओं के जन्म, टीकाकरण और शिक्षा को प्रोत्साहित करने हेतु छह चरणों में वित्तीय सहायता।",
+            "benefits_en": "Staged financial grants from birth through Class 12 / graduation admission as per UP guidelines.",
+            "benefits_hi": "जन्म से लेकर कक्षा 12 / स्नातक प्रवेश तक चरणबद्ध वित्तीय अनुदान।",
+            "elig_en": "Permanent resident families of Uttar Pradesh with annual income up to the notified limit and up to two girl children.",
+            "elig_hi": "निर्धारित वार्षिक आय सीमा के अंतर्गत उत्तर प्रदेश के स्थायी निवासी परिवार।",
+            "proc_en": "Register and upload birth/school/bank proofs online on mksy.up.gov.in.",
+            "proc_hi": "mksy.up.gov.in पर ऑनलाइन पंजीकरण करें और जन्म/विद्यालय/बैंक प्रमाण अपलोड करें।",
+        },
+        {
+            "slug": "bihar-student-credit-card-yojana",
+            "category": "education",
+            "type": "state",
+            "state": "BR",
+            "dept": "Education Department & Planning Dept, Govt. of Bihar",
+            "url": "https://www.7nishchay-yuvaupmission.bihar.gov.in/",
+            "domain": "www.7nishchay-yuvaupmission.bihar.gov.in",
+            "target": "students",
+            "featured": False,
+            "title_en": "Bihar Student Credit Card Yojana (BSCCY)",
+            "title_hi": "बिहार स्टूडेंट क्रेडिट कार्ड योजना",
+            "summary_en": "Concessional education loan support up to Rs. 4 lakh for 12th-pass students of Bihar pursuing higher/technical education.",
+            "summary_hi": "उच्च/तकनीकी शिक्षा प्राप्त करने वाले बिहार के 12वीं उत्तीर्ण विद्यार्थियों के लिए ₹4 लाख तक का रियायती शिक्षा ऋण।",
+            "benefits_en": "Education loan up to Rs. 4,00,000 at subsidized interest rates for tuition, hostel, and books.",
+            "benefits_hi": "ट्यूशन, हॉस्टल और पुस्तकों के लिए ₹4,00,000 तक का रियायती शिक्षा ऋण।",
+            "elig_en": "Permanent resident of Bihar who has passed Class 12 and secured admission in an approved higher/technical institution.",
+            "elig_hi": "बिहार के स्थायी निवासी जिन्होंने 12वीं कक्षा उत्तीर्ण की हो और मान्यता प्राप्त संस्थान में प्रवेश लिया हो।",
+            "proc_en": "Register on 7nishchay-yuvaupmission.bihar.gov.in and complete document verification at DRCC.",
+            "proc_hi": "7nishchay-yuvaupmission.bihar.gov.in पर पंजीकरण करें और DRCC पर दस्तावेज़ सत्यापन कराएं।",
+        },
+        {
+            "slug": "odisha-subhadra-yojana",
+            "category": "pensions",
+            "type": "state",
+            "state": "OR",
+            "dept": "Women & Child Development Department, Govt. of Odisha",
+            "url": "https://subhadra.odisha.gov.in/",
+            "domain": "subhadra.odisha.gov.in",
+            "target": "women",
+            "featured": True,
+            "title_en": "Odisha Subhadra Yojana",
+            "title_hi": "ओडिशा सुभद्रा योजना",
+            "summary_en": "Financial assistance scheme providing Rs. 10,000 per year in two installments to eligible women aged 21–60 in Odisha.",
+            "summary_hi": "ओडिशा की 21–60 वर्ष की पात्र महिलाओं को दो किस्तों में ₹10,000 प्रति वर्ष की वित्तीय सहायता।",
+            "benefits_en": "Rs. 10,000 annually (two Rs. 5,000 DBT installments) for 5 years plus digital incentive.",
+            "benefits_hi": "5 वर्षों तक प्रति वर्ष ₹10,000 (₹5,000 की दो DBT किस्तें) एवं डिजिटल प्रोत्साहन।",
+            "elig_en": "Women residents of Odisha aged 21–60 years covered under NFSA/SFSA or within family income threshold, with Aadhaar-seeded DBT bank account.",
+            "elig_hi": "ओडिशा की 21–60 वर्ष की पात्र महिला निवासी जिनका आधार-सीडेड बैंक खाता हो।",
+            "proc_en": "Submit application with Aadhaar e-KYC via subhadra.odisha.gov.in, Mo Seba Kendra, or Anganwadi center.",
+            "proc_hi": "subhadra.odisha.gov.in या मो सेवा केंद्र / आंगनवाड़ी केंद्र के माध्यम से आधार e-KYC सहित आवेदन करें।",
+        },
+        {
+            "slug": "karnataka-gruha-lakshmi-scheme",
+            "category": "pensions",
+            "type": "state",
+            "state": "KA",
+            "dept": "Department of Women & Child Development, Govt. of Karnataka",
+            "url": "https://sevasindhugs.karnataka.gov.in/",
+            "domain": "sevasindhugs.karnataka.gov.in",
+            "target": "women",
+            "featured": False,
+            "title_en": "Karnataka Gruha Lakshmi Guarantee Scheme",
+            "title_hi": "कर्नाटक गृह लक्ष्मी योजना",
+            "summary_en": "Monthly Rs. 2,000 financial assistance to the woman head of household in Karnataka.",
+            "summary_hi": "कर्नाटक में परिवार की महिला मुखिया को प्रतिमाह ₹2,000 की वित्तीय सहायता।",
+            "benefits_en": "Rs. 2,000 per month transferred directly to the woman head's bank account.",
+            "benefits_hi": "परिवार की महिला मुखिया के बैंक खाते में प्रतिमाह ₹2,000 DBT।",
+            "elig_en": "Woman head of family listed on BPL/APL/Antyodaya ration card in Karnataka (non-taxpayer).",
+            "elig_hi": "कर्नाटक के राशन कार्ड में दर्ज परिवार की महिला मुखिया (गैर-आयकरदाता)।",
+            "proc_en": "Apply through Seva Sindhu Guarantee portal (sevasindhugs.karnataka.gov.in) or KarnatakaOne / GramaOne center.",
+            "proc_hi": "सेवा सिंधु गारंटी पोर्टल (sevasindhugs.karnataka.gov.in) या ग्रामवन/कर्नाटकवन केंद्र से आवेदन करें।",
+        },
+        {
+            "slug": "pm-surya-ghar-muft-bijli-yojana",
+            "category": "housing",
+            "type": "central",
+            "state": None,
+            "dept": "Ministry of New and Renewable Energy (MNRE), Govt. of India",
+            "url": "https://pmsuryaghar.gov.in/",
+            "domain": "pmsuryaghar.gov.in",
+            "target": "all_citizens",
+            "featured": True,
+            "title_en": "PM Surya Ghar: Muft Bijli Yojana",
+            "title_hi": "पीएम सूर्य घर: मुफ्त बिजली योजना",
+            "summary_en": "Central rooftop solar subsidy scheme offering up to Rs. 78,000 subsidy and up to 300 units of free electricity per month for residential households.",
+            "summary_hi": "आवासीय घरों के लिए छत पर सोलर पैनल लगाने पर ₹78,000 तक की सब्सिडी और 300 यूनिट तक मुफ्त बिजली योजना।",
+            "benefits_en": "Subsidy of Rs. 30,000 (1 kW), Rs. 60,000 (2 kW), and up to Rs. 78,000 (3 kW+) credited via DBT.",
+            "benefits_hi": "1 kW पर ₹30,000, 2 kW पर ₹60,000 और 3 kW+ पर ₹78,000 तक की सब्सिडी।",
+            "elig_en": "Indian residential electricity consumers with a valid domestic electricity connection and suitable roof space.",
+            "elig_hi": "वैध घरेलू बिजली कनेक्शन और उपयुक्त छत वाले भारतीय आवासीय उपभोक्ता।",
+            "proc_en": "Register on pmsuryaghar.gov.in with consumer number, select DISCOM & empaneled vendor, install rooftop solar, and receive DBT subsidy.",
+            "proc_hi": "pmsuryaghar.gov.in पर उपभोक्ता संख्या से पंजीकरण करें, DISCOM व विक्रेता चुनें और इंस्टॉलेशन के बाद सब्सिडी प्राप्त करें।",
+        },
+    ]
+
+    added = 0
+    for item in flagships:
+        if db.query(Scheme).filter(Scheme.slug == item["slug"]).first():
+            continue
+        source = db.query(OfficialSource).filter(OfficialSource.base_url == item["url"]).first()
+        if not source:
+            source = OfficialSource(
+                publisher_name=item["dept"][:200],
+                domain=item["domain"][:150],
+                base_url=item["url"][:500],
+                source_type="state_dept" if item["type"] == "state" else "central_ministry",
+                last_checked_at=now,
+            )
+            db.add(source)
+            db.flush()
+
+        cat = cat_by_slug.get(item["category"], default_cat)
+        sc = Scheme(
+            slug=item["slug"],
+            category_id=cat.id,
+            scheme_type=item["type"],
+            responsible_department=item["dept"],
+            official_application_url=item["url"],
+            official_source_id=source.id,
+            information_status="verified",
+            target_group=item["target"],
+            is_featured=item["featured"],
+            last_verified_at=now,
+        )
+        db.add(sc)
+        db.flush()
+        db.add(
+            SchemeVersion(
+                scheme_id=sc.id,
+                version_number=1,
+                title_en=item["title_en"],
+                title_hi=item["title_hi"],
+                summary_en=item["summary_en"],
+                summary_hi=item["summary_hi"],
+                benefits_en=item["benefits_en"],
+                benefits_hi=item["benefits_hi"],
+                eligibility_summary_en=item["elig_en"],
+                eligibility_summary_hi=item["elig_hi"],
+                application_process_en=item["proc_en"],
+                application_process_hi=item["proc_hi"],
+                status="published",
+                published_at=now,
+            )
+        )
+        st = state_by_code.get(item["state"]) if item["state"] else None
+        db.add(
+            SchemeScope(
+                scheme_id=sc.id,
+                is_national=(st is None),
+                state_id=st.id if st else None,
+                coverage_notes=(
+                    f"State-specific verified scheme for {st.name_en}."
+                    if st
+                    else "Verified National Central Scheme applicable across all 28 States and 8 UTs."
+                ),
+            )
+        )
+        added += 1
+
+    if added:
+        db.commit()
+    return added

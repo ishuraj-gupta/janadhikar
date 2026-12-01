@@ -1,0 +1,23 @@
+name: Weekly Official Source Sync
+
+on:
+  schedule:
+    - cron: "0 3 * * 0" # Every Sunday at 03:00 UTC (08:30 IST)
+  workflow_dispatch:
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wake Render API and run official source sync
+        env:
+          SYNC_CRON_TOKEN: ${{ secrets.SYNC_CRON_TOKEN }}
+        run: |
+          if [ -z "$SYNC_CRON_TOKEN" ]; then
+            echo "SYNC_CRON_TOKEN secret is not set; skipping."
+            exit 0
+          fi
+          curl -sf --retry 4 --retry-delay 8 "https://janadhikar-api.onrender.com/health" > /dev/null
+          curl -sf -X POST \
+            -H "X-Sync-Token: $SYNC_CRON_TOKEN" \
+            "https://janadhikar-api.onrender.com/api/v1/admin/scheme-sync/cron"

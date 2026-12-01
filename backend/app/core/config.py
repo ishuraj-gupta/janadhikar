@@ -97,6 +97,10 @@ class Settings(BaseSettings):
     rate_limit_ai_per_minute: int = 30
     rate_limit_auth_per_minute: int = 20
 
+    # Scheduled Official Source Sync
+    sync_cron_token: str = Field(default="")
+    data_gov_api_key: str = Field(default="")
+
     @property
     def cors_origin_list(self) -> List[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

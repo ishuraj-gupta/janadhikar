@@ -1,14 +1,16 @@
 """Role-based Administration, Multi-stage Knowledge Verification & Audit endpoints."""
 
 from datetime import datetime, timedelta, timezone
+import hmac
 import re
 from urllib.parse import urlparse
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.ai.providers import get_embedding_provider
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.rate_limit import cache_delete_prefix, enforce_rate_limit
 from app.core.source_sync import run_official_source_sync
@@ -819,3 +821,20 @@ def archive_scheme_from_sync(
     db.commit()
     _invalidate_scheme_cache()
     return {"id": str(cand.id), "scheme_id": str(scheme.id), "status": "archived"}
+
+
+@router.post(
+    "/scheme-sync/cron",
+    dependencies=[Depends(enforce_rate_limit("admin_sync_cron", 6))],
+)
+def cron_scheme_sync(
+    x_sync_token: str | None = Header(default=None, alias="X-Sync-Token"),
+    db: Session = Depends(get_db),
+):
+    expected = get_settings().sync_cron_token.strip()
+    if not expected or len(expected) < 16:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Scheduled sync token not configured.")
+    if not x_sync_token or not hmac.compare_digest(x_sync_token.strip(), expected):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid sync token.")
+    result = run_official_source_sync(db)
+    return {"ok": True, **result}
