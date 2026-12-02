@@ -1,4 +1,4 @@
-name: Keep JanAdhikar API Warm
+name: Keep JanAdhikar API Warm & Uptime Monitor
 
 on:
   schedule:
@@ -6,8 +6,12 @@ on:
   workflow_dispatch:
 
 jobs:
-  keep-warm:
+  keep-warm-and-monitor:
     runs-on: ubuntu-latest
     steps:
-      - name: Ping JanAdhikar API Health
+      - name: Check JanAdhikar API Health
         run: curl -fsS -m 55 https://janadhikar-api.onrender.com/health
+      - name: Check JanAdhikar Frontend & Sitemap
+        run: |
+          curl -fsS -m 20 https://janadhikar-web.onrender.com/ > /dev/null
+          curl -fsS -m 20 https://janadhikar-web.onrender.com/sitemap.xml > /dev/null

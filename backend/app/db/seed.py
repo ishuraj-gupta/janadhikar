@@ -245,7 +245,7 @@ def seed_all(db: Session) -> None:
     # 4. Official Sources
     sources_data = [
         ("pmkisan", "Ministry of Agriculture & Farmers Welfare (PM-KISAN)", "pmkisan.gov.in", "https://pmkisan.gov.in", "central_ministry"),
-        ("nsap", "Ministry of Rural Development (NSAP)", "nsap.nic.in", "https://nsap.nic.in", "central_ministry"),
+        ("nsap", "Ministry of Rural Development (NSAP)", "nsap.dord.gov.in", "https://nsap.dord.gov.in", "central_ministry"),
         ("nsp", "National Scholarship Portal (MeitY / MoE)", "scholarships.gov.in", "https://scholarships.gov.in", "central_ministry"),
         ("pmjay", "National Health Authority (Ayushman Bharat PM-JAY)", "pmjay.gov.in", "https://beneficiary.nha.gov.in", "statutory_body"),
         ("nfsa", "Department of Food & Public Distribution (NFSA / ONORC)", "nfsa.gov.in", "https://nfsa.gov.in", "central_ministry"),
@@ -304,7 +304,7 @@ def seed_all(db: Session) -> None:
             "category": "pensions",
             "type": "central",
             "dept": "Ministry of Rural Development (NSAP) & State Social Welfare Departments",
-            "url": "https://nsap.nic.in",
+            "url": "https://nsap.dord.gov.in",
             "source": "nsap",
             "target": "senior_citizens",
             "featured": True,
@@ -754,7 +754,7 @@ def seed_all(db: Session) -> None:
             "वृद्धावस्था, विधवा और दिव्यांग पेंशन देरी का समाधान",
             "pensions",
             "nsap",
-            "https://nsap.nic.in",
+            "https://nsap.dord.gov.in",
             None,
             (
                 "Social security pensions under NSAP (IGNOAPS, IGNWPS, IGNDPS) and State pension schemes can be delayed for four distinct reasons: "
