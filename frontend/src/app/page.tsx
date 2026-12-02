@@ -512,7 +512,7 @@ export default function HomePage() {
 
       {/* 6. FAQ Section */}
       <section className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
-        <h2 className="text-2xl sm:text-3xl font-bold text-secondary text-center mb-8">
+        <h2 className="text-2xl sm:text-3xl font-semibold text-secondary text-center mb-8">
           {t.sections.faqTitle}
         </h2>
         <div className="space-y-3">
@@ -544,28 +544,28 @@ export default function HomePage() {
 
       {/* 7. Subtle Founder Attribution */}
       <section className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 pb-6">
-        <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-7 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="bg-white border border-slate-200 rounded-xl p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div className="space-y-1.5 max-w-2xl">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-primary">
-              {lang === "hi" ? "संस्थापक दृष्टिकोण" : "Founder's Initiative"}
+            <span className="text-xs font-medium text-primary">
+              {lang === "hi" ? "स्वतंत्र नागरिक पहल" : "Independent Civic Initiative"}
             </span>
-            <h2 className="text-lg sm:text-xl font-bold text-secondary">
+            <h2 className="text-lg sm:text-xl font-semibold text-secondary">
               {lang === "hi"
-                ? "नागरिकों को सशक्त बनाने के उद्देश्य से निर्मित"
-                : "Built with a Vision to Empower Citizens"}
+                ? "नागरिकों के लिए सरल और स्पष्ट जन-सेवा मार्गदर्शन"
+                : "Clear public-service guidance for Indian citizens"}
             </h2>
             <p className="text-sm text-muted leading-relaxed">
               {lang === "hi"
                 ? "जनअधिकार की स्थापना ईशुराज गुप्ता द्वारा सरकारी कल्याण योजनाओं की जानकारी को सरल बनाने और पूरे भारत में नागरिक सहायता को सुलभ बनाने के उद्देश्य से की गई है।"
-                : "JanAdhikar was founded by Ishuraj Gupta with the vision of making government welfare information easier to understand and citizen assistance more accessible across India."}
+                : "JanAdhikar was founded by Ishuraj Gupta to make welfare scheme rules, eligibility criteria, and formal documentation easier to navigate across India."}
             </p>
           </div>
           <Link
             href="/about"
-            className="shrink-0 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-primary text-primary font-semibold text-sm hover:bg-emerald-50 transition"
+            className="shrink-0 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg border border-primary text-primary font-semibold text-sm hover:bg-emerald-50 transition-colors duration-150"
           >
-            <span>{lang === "hi" ? "हमारी कहानी जानें" : "Discover Our Story"}</span>
-            <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            <span>{lang === "hi" ? "हमारे बारे में" : "About JanAdhikar"}</span>
+            <ArrowRight className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
           </Link>
         </div>
       </section>
