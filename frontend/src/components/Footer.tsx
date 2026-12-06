@@ -14,7 +14,7 @@ export function Footer() {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
           <div>
             <div className="flex items-center gap-3">
-              <JanAdhikarLogoMark size={40} />
+              <JanAdhikarLogoMark size={44} onDark />
               <div>
                 <h2 className="text-lg font-semibold text-white leading-tight">{t.brand}</h2>
                 <p className="text-emerald-300 text-xs font-normal mt-0.5">{t.tagline}</p>
