@@ -419,36 +419,6 @@ export default function HomePage() {
             ))}
           </div>
         </div>
-
-        {/* Trust & Coverage Strip */}
-        <div className="border-t border-slate-200 bg-slate-50/70">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 grid grid-cols-2 lg:grid-cols-4 gap-4 text-xs sm:text-sm">
-            <div className="flex items-center gap-2.5">
-              <MapPin className="w-4 h-4 text-primary shrink-0" strokeWidth={1.5} aria-hidden="true" />
-              <span className="font-medium text-secondary tabular-nums">
-                {lang === "hi" ? "28 राज्य और 8 केंद्र शासित प्रदेश" : "28 States & 8 UTs"}
-              </span>
-            </div>
-            <div className="flex items-center gap-2.5">
-              <ShieldCheck className="w-4 h-4 text-primary shrink-0" strokeWidth={1.5} aria-hidden="true" />
-              <span className="font-medium text-secondary">
-                {lang === "hi" ? "आधिकारिक .gov.in स्रोत" : "Official .gov.in Citations"}
-              </span>
-            </div>
-            <div className="flex items-center gap-2.5">
-              <FileText className="w-4 h-4 text-primary shrink-0" strokeWidth={1.5} aria-hidden="true" />
-              <span className="font-medium text-secondary">
-                {lang === "hi" ? "हिंदी व अंग्रेजी दस्तावेज़" : "Bilingual EN & Hindi"}
-              </span>
-            </div>
-            <div className="flex items-center gap-2.5">
-              <CheckCircle2 className="w-4 h-4 text-primary shrink-0" strokeWidth={1.5} aria-hidden="true" />
-              <span className="font-medium text-secondary">
-                {lang === "hi" ? "DPDP 2023 गोपनीयता मानक" : "DPDP 2023 Privacy"}
-              </span>
-            </div>
-          </div>
-        </div>
       </section>
 
       {/* 4. How JanAdhikar Works */}
@@ -565,36 +535,6 @@ export default function HomePage() {
                   {code}
                 </Link>
               ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Trust & Coverage Strip */}
-        <div className="border-t border-slate-200 bg-slate-50/70">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 grid grid-cols-2 lg:grid-cols-4 gap-4 text-xs sm:text-sm">
-            <div className="flex items-center gap-2.5">
-              <MapPin className="w-4 h-4 text-primary shrink-0" strokeWidth={1.5} aria-hidden="true" />
-              <span className="font-medium text-secondary tabular-nums">
-                {lang === "hi" ? "28 राज्य और 8 केंद्र शासित प्रदेश" : "28 States & 8 UTs"}
-              </span>
-            </div>
-            <div className="flex items-center gap-2.5">
-              <ShieldCheck className="w-4 h-4 text-primary shrink-0" strokeWidth={1.5} aria-hidden="true" />
-              <span className="font-medium text-secondary">
-                {lang === "hi" ? "आधिकारिक .gov.in स्रोत" : "Official .gov.in Citations"}
-              </span>
-            </div>
-            <div className="flex items-center gap-2.5">
-              <FileText className="w-4 h-4 text-primary shrink-0" strokeWidth={1.5} aria-hidden="true" />
-              <span className="font-medium text-secondary">
-                {lang === "hi" ? "हिंदी व अंग्रेजी दस्तावेज़" : "Bilingual EN & Hindi"}
-              </span>
-            </div>
-            <div className="flex items-center gap-2.5">
-              <CheckCircle2 className="w-4 h-4 text-primary shrink-0" strokeWidth={1.5} aria-hidden="true" />
-              <span className="font-medium text-secondary">
-                {lang === "hi" ? "DPDP 2023 गोपनीयता मानक" : "DPDP 2023 Privacy"}
-              </span>
             </div>
           </div>
         </div>

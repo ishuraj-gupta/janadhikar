@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { AlertTriangle, CheckCircle2, Download, Printer } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { apiFetch } from "@/lib/api";
+import { Breadcrumbs } from "@/components/Breadcrumbs";
 
 function DocumentGeneratorInner() {
   const { lang, accessToken, user } = useApp();
@@ -103,6 +104,7 @@ function DocumentGeneratorInner() {
               : "Informational draft template · Not an official govt form"}
           </span>
         </div>
+        <Breadcrumbs items={[{ labelEn: "Document Generator", labelHi: "दस्तावेज़ जनरेटर" }]} />
         <h1 className="text-3xl font-semibold text-secondary tracking-tight">
           {lang === "hi" ? "आवेदन एवं शिकायत पत्र जनरेटर" : "Application & Document Generator"}
         </h1>
