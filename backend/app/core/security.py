@@ -282,6 +282,7 @@ def create_refresh_token(
     session_id: uuid.UUID,
     session_version: int = 1,
     remember_me: bool = False,
+    extra: Optional[Dict[str, Any]] = None,
 ) -> str:
     now = datetime.now(timezone.utc)
     days = settings.remember_me_refresh_days if remember_me else settings.refresh_token_expire_days
@@ -296,6 +297,8 @@ def create_refresh_token(
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(days=days)).timestamp()),
     }
+    if extra:
+        payload.update(extra)
     return jwt.encode(payload, settings.secret_key, algorithm=settings.jwt_algorithm)
 
 
@@ -495,6 +498,7 @@ def get_current_user_optional(
     else:
         request.state.auth_session = None
 
+    request.state.mfa_verified = bool(payload.get("mfa", False))
     return user
 
 
@@ -522,25 +526,36 @@ def require_recent_auth(request: Request, user=Depends(get_current_user)):
     return user
 
 
+def _enforce_admin_mfa_if_required(request: Request, user) -> None:
+    if settings.admin_mfa_required and user.role in ADMIN_ROLES:
+        if not bool(getattr(request.state, "mfa_verified", False)):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Administrator MFA verification is required for this operation.",
+            )
+
+
 def require_roles(*allowed_roles: str):
-    def _checker(user=Depends(get_current_user)):
+    def _checker(request: Request, user=Depends(get_current_user)):
         if user.role not in allowed_roles and user.role != "super_admin":
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Insufficient permissions. Required one of: {', '.join(allowed_roles)}",
             )
+        _enforce_admin_mfa_if_required(request, user)
         return user
 
     return _checker
 
 
 def require_roles_with_recent_auth(*allowed_roles: str):
-    def _checker(user=Depends(require_recent_auth)):
+    def _checker(request: Request, user=Depends(require_recent_auth)):
         if user.role not in allowed_roles and user.role != "super_admin":
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Insufficient permissions. Required one of: {', '.join(allowed_roles)}",
             )
+        _enforce_admin_mfa_if_required(request, user)
         return user
 
     return _checker

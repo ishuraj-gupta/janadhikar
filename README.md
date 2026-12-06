@@ -26,10 +26,29 @@ JanAdhikar helps Indian citizens across all **28 States and 8 Union Territories*
 
 ```
 JanAdhikar/
-├── backend/              # FastAPI, SQLAlchemy 2.0, Alembic (28 tables), RAG AI Engine, Pytest
-├── frontend/             # Next.js 15 App Router, TypeScript, Tailwind CSS, 21+ Public & Dashboard Pages
-├── docs/                 # Architecture Spec (A-J) & Deployment / Google Search Console Guide
-├── docker-compose.yml    # PostgreSQL (pgvector) + Redis + FastAPI + Next.js
+├── backend/                  # FastAPI backend, SQLAlchemy models, Alembic migrations, AI/RAG engine & pytest suite
+│   ├── app/
+│   │   ├── ai/               # RAG retrieval, safety guards & document drafting
+│   │   ├── core/             # Config, security, MFA, CAPTCHA, rate limiting, notifications & OAuth
+│   │   ├── db/               # Database session & seed scripts
+│   │   ├── models/           # SQLAlchemy ORM models
+│   │   ├── routers/          # API route handlers (auth, admin, schemes, cases, assistant, etc.)
+│   │   └── schemas/          # Pydantic request/response schemas
+│   ├── alembic/              # Database schema migrations
+│   ├── tests/                # Security, RBAC, auth & API regression tests
+│   └── requirements.txt
+├── frontend/                 # Next.js 15 App Router, TypeScript & Tailwind CSS
+│   └── src/
+│       ├── app/              # Pages & routes (public, dashboard, admin, auth)
+│       ├── components/       # Shared UI & auth components
+│       ├── context/          # Auth & language context providers
+│       └── lib/              # API client & i18n helpers
+├── docs/                     # Architecture, Deployment, Testing & Zero-Trust Security Reports
+├── scripts/                  # Local dev control scripts (janadhikar-control.ps1)
+├── .github/workflows/        # CI pipeline (pip-audit, pytest, npm audit, tsc, next build) & keep-warm job
+├── docker-compose.yml        # PostgreSQL (pgvector) + Redis + FastAPI + Next.js
+├── render.yaml               # Render blueprint deployment configuration
+├── JanAdhikar-ON-OFF.bat     # Windows one-click local dev server toggle
 ├── .env.example
 └── README.md
 ```

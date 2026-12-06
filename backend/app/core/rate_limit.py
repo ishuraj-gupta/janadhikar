@@ -150,14 +150,24 @@ def increment_quota_count(scope: str, identifier: str, ttl_seconds: int = 86400)
         return new_count
 
 
-def cache_set(key: str, value: str, ttl_seconds: int = 120) -> None:
-    r = _get_redis()
-    if r is not None:
-        try:
-            r.setex(key, ttl_seconds, value)
-            return
-        except Exception:
-            pass
+def cache_set(key: str, value: str, ttl_seconds: int = 120, fail_closed: bool = False) -> None:
+    if settings.redis_url:
+        r = _get_redis()
+        if r is not None:
+            try:
+                r.setex(key, ttl_seconds, value)
+                return
+            except Exception:
+                if fail_closed:
+                    raise HTTPException(
+                        status_code=503,
+                        detail="Security state store temporarily unavailable. Please try again shortly.",
+                    )
+        elif fail_closed:
+            raise HTTPException(
+                status_code=503,
+                detail="Security state store temporarily unavailable. Please try again shortly.",
+            )
     with _lock:
         now = time.time()
         if len(_memory_cache) > 2000:
@@ -165,6 +175,37 @@ def cache_set(key: str, value: str, ttl_seconds: int = 120) -> None:
             for ek in expired_keys:
                 _memory_cache.pop(ek, None)
         _memory_cache[key] = (now + ttl_seconds, value)
+
+
+def cache_set_nx(key: str, value: str, ttl_seconds: int = 120, fail_closed: bool = False) -> bool:
+    """Atomically set key only if it does not exist. Returns True if set, False if already present."""
+    if settings.redis_url:
+        r = _get_redis()
+        if r is not None:
+            try:
+                return bool(r.set(key, value, ex=ttl_seconds, nx=True))
+            except Exception:
+                if fail_closed:
+                    raise HTTPException(
+                        status_code=503,
+                        detail="Security state store temporarily unavailable. Please try again shortly.",
+                    )
+        elif fail_closed:
+            raise HTTPException(
+                status_code=503,
+                detail="Security state store temporarily unavailable. Please try again shortly.",
+            )
+    with _lock:
+        now = time.time()
+        if len(_memory_cache) > 2000:
+            expired_keys = [k for k, (exp, _) in _memory_cache.items() if exp <= now]
+            for ek in expired_keys:
+                _memory_cache.pop(ek, None)
+        existing = _memory_cache.get(key)
+        if existing and existing[0] > now:
+            return False
+        _memory_cache[key] = (now + ttl_seconds, value)
+        return True
 
 
 def cache_delete_prefix(prefix: str) -> None:

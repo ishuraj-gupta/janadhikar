@@ -11,7 +11,7 @@ from fastapi import HTTPException, status
 import jwt
 
 from app.core.config import get_settings
-from app.core.rate_limit import cache_get, cache_set
+from app.core.rate_limit import cache_set_nx
 
 # Exclude visually ambiguous characters (0/O, 1/I/L) for citizen accessibility
 _CAPTCHA_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
@@ -113,14 +113,17 @@ def verify_captcha_challenge(captcha_token: str | None, captcha_answer: str | No
 
     jti = str(decoded.get("jti", ""))
     used_key = f"captcha_used:{jti}"
-    if cache_get(used_key):
+    # Atomically claim single-use token; fail closed if Redis is configured and unreachable
+    if not cache_set_nx(
+        used_key,
+        "1",
+        ttl_seconds=_CAPTCHA_TTL_SECONDS + 30,
+        fail_closed=bool(settings.redis_url),
+    ):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="CAPTCHA code was already used. Please refresh and enter the new code.",
         )
-
-    # Mark single-use immediately once inspected (prevents brute-forcing a single challenge)
-    cache_set(used_key, "1", ttl_seconds=_CAPTCHA_TTL_SECONDS + 30)
 
     expected_hash = str(decoded.get("code_hash", ""))
     provided_hash = _hash_answer(captcha_answer)

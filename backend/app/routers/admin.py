@@ -22,6 +22,7 @@ from app.core.security import (
     require_roles_with_recent_auth,
 )
 from app.models.models import (
+    AdminMfaConfig,
     AuditLog,
     Case,
     Category,
@@ -447,6 +448,50 @@ def update_user_role(
     )
     db.commit()
     return {"id": str(u.id), "role": u.role, "sessions_revoked": len(active_sessions)}
+
+
+@router.post(
+    "/users/{user_id}/mfa/reset",
+    dependencies=[Depends(enforce_rate_limit("admin_ops", 30))],
+)
+def reset_user_mfa(
+    user_id: uuid.UUID,
+    request: Request,
+    actor: User = Depends(require_roles_with_recent_auth("super_admin")),
+    db: Session = Depends(get_db),
+):
+    u = db.query(User).filter(User.id == user_id).first()
+    if not u:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+
+    cfg = db.query(AdminMfaConfig).filter(AdminMfaConfig.user_id == u.id).first()
+    if cfg:
+        cfg.encrypted_secret = ""
+        cfg.pending_encrypted_secret = None
+        cfg.is_enabled = False
+        cfg.recovery_code_hashes = []
+
+    now = datetime.now(timezone.utc)
+    u.session_version += 1
+    active_sessions = (
+        db.query(UserSession)
+        .filter(UserSession.user_id == u.id, UserSession.revoked_at.is_(None))
+        .all()
+    )
+    for sess in active_sessions:
+        sess.revoked_at = now
+
+    _log_audit(
+        db,
+        actor,
+        "admin_mfa_reset",
+        "user",
+        str(u.id),
+        {"sessions_revoked": len(active_sessions)},
+        request,
+    )
+    db.commit()
+    return {"id": str(u.id), "mfa_reset": True, "sessions_revoked": len(active_sessions)}
 
 
 @router.get("/analytics")

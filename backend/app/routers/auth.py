@@ -32,8 +32,20 @@ from app.core.otp_service import (
     record_security_event,
     verify_otp_challenge,
 )
+from app.core.mfa import (
+    build_totp_uri,
+    claim_totp_step,
+    consume_recovery_code,
+    decrypt_totp_secret,
+    encrypt_totp_secret,
+    generate_recovery_codes,
+    generate_totp_secret,
+    hash_recovery_code,
+    verify_totp_code,
+)
 from app.core.rate_limit import check_rate_limit_key, enforce_rate_limit
 from app.core.security import (
+    ADMIN_ROLES,
     clear_auth_cookies,
     create_access_token,
     create_flow_token,
@@ -49,11 +61,13 @@ from app.core.security import (
     hash_password,
     normalize_phone_e164,
     password_needs_rehash,
+    require_recent_auth,
     set_auth_cookies,
     validate_password_strength,
     verify_password,
 )
 from app.models.models import (
+    AdminMfaConfig,
     AuditLog,
     ConsentRecord,
     OTPChallenge,
@@ -68,6 +82,8 @@ from app.schemas.schemas import (
     GoogleIdTokenRequest,
     GoogleLinkPasswordRequest,
     GooglePhoneSendRequest,
+    MfaChallengeVerifyRequest,
+    MfaTotpCodeRequest,
     OTPResendRequest,
     OTPVerifyRequest,
     PhoneLoginRequest,
@@ -111,6 +127,7 @@ def _create_authenticated_session(
     auth_method: str,
     request: Request,
     response: Response,
+    mfa_verified: bool = False,
 ) -> TokenResponse:
     now = datetime.now(timezone.utc)
     ttl_days = settings.remember_me_refresh_days if remember_me else settings.refresh_token_expire_days
@@ -122,12 +139,14 @@ def _create_authenticated_session(
         session_id=session_id,
         session_version=user.session_version,
         remember_me=remember_me,
+        extra={"mfa": mfa_verified},
     )
     access_token = create_access_token(
         user.id,
         user.role,
         session_id=session_id,
         session_version=user.session_version,
+        extra={"mfa": mfa_verified},
     )
 
     sess = UserSession(
@@ -185,6 +204,41 @@ def _create_authenticated_session(
         csrf_token=csrf_token,
         expires_in=settings.access_token_expire_minutes * 60,
         user=_serialize_user(user),
+    )
+
+
+def _complete_login_or_mfa_challenge(
+    db: Session,
+    *,
+    user: User,
+    remember_me: bool,
+    auth_method: str,
+    request: Request,
+    response: Response,
+):
+    mfa_cfg = db.query(AdminMfaConfig).filter(AdminMfaConfig.user_id == user.id).first()
+    if mfa_cfg and mfa_cfg.is_enabled:
+        flow_token = create_flow_token(
+            "mfa_login",
+            str(user.id),
+            ttl_minutes=5,
+            extra={"rm": remember_me, "am": auth_method},
+        )
+        return {
+            "status": "mfa_required",
+            "methods": ["totp", "recovery_code"],
+            "message": "Enter the 6-digit code from your authenticator app (or a single-use recovery code).",
+            "flow_token": flow_token,
+            "expires_in": 300,
+        }
+    return _create_authenticated_session(
+        db,
+        user=user,
+        remember_me=remember_me,
+        auth_method=auth_method,
+        request=request,
+        response=response,
+        mfa_verified=False,
     )
 
 
@@ -627,7 +681,7 @@ def login_email_start(
     )
 
     if not email_otp_enabled:
-        return _create_authenticated_session(
+        return _complete_login_or_mfa_challenge(
             db,
             user=verified_user,
             remember_me=payload.remember_me,
@@ -731,7 +785,7 @@ def login_phone_start(
             "resend_cooldown": settings.otp_resend_cooldown_seconds,
         }
     else:
-        return _create_authenticated_session(
+        return _complete_login_or_mfa_challenge(
             db,
             user=verified_user,
             remember_me=payload.remember_me,
@@ -774,7 +828,6 @@ def login_phone_start(
 
 @router.post(
     "/login/verify-otp",
-    response_model=TokenResponse,
     dependencies=[Depends(enforce_rate_limit("auth_otp_verify", settings.rate_limit_auth_per_minute))],
 )
 def login_verify_otp(
@@ -807,7 +860,7 @@ def login_verify_otp(
     remember_me = bool(payload.remember_me or flow.get("rm") or challenge.metadata_json.get("remember_me"))
     auth_method = "phone_otp" if channel == "sms" else "email_otp"
 
-    return _create_authenticated_session(
+    return _complete_login_or_mfa_challenge(
         db,
         user=user,
         remember_me=remember_me,
@@ -1664,18 +1717,21 @@ def refresh_tokens(
         clear_auth_cookies(response)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token reuse detected; session revoked.")
 
+    mfa_verified = bool(decoded.get("mfa", False))
     new_refresh = create_refresh_token(
         user.id,
         user.role,
         session_id=sess.id,
         session_version=user.session_version,
         remember_me=sess.remember_me,
+        extra={"mfa": mfa_verified},
     )
     new_access = create_access_token(
         user.id,
         user.role,
         session_id=sess.id,
         session_version=user.session_version,
+        extra={"mfa": mfa_verified},
     )
     sess.refresh_token_hash = hash_identifier(new_refresh)
     sess.last_seen_at = now
@@ -1748,6 +1804,17 @@ def reauthenticate(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Provide your current password (or Google verification token) to re-authenticate.",
+        )
+
+    mfa_cfg = db.query(AdminMfaConfig).filter(AdminMfaConfig.user_id == user.id).first()
+    if mfa_cfg and mfa_cfg.is_enabled:
+        _verify_user_mfa_factor(
+            db,
+            user=user,
+            mfa_cfg=mfa_cfg,
+            totp_code=payload.totp_code,
+            recovery_code=payload.recovery_code,
+            ip_hash=ip_hash,
         )
 
     sess.last_auth_at = now
@@ -1860,3 +1927,282 @@ def logout_all_sessions(
     db.commit()
     clear_auth_cookies(response)
     return {"status": "all_sessions_logged_out", "revoked_count": len(sessions)}
+
+
+def _verify_user_mfa_factor(
+    db: Session,
+    *,
+    user: User,
+    mfa_cfg: AdminMfaConfig,
+    totp_code: str | None,
+    recovery_code: str | None,
+    ip_hash: str,
+) -> str:
+    check_rate_limit_key("auth_mfa_user", str(user.id), 10)
+    now = datetime.now(timezone.utc)
+    if totp_code:
+        secret = decrypt_totp_secret(mfa_cfg.encrypted_secret)
+        step = verify_totp_code(secret, totp_code)
+        if step is None:
+            record_security_event(
+                db,
+                user_id=user.id,
+                event_type="mfa_totp_failed",
+                outcome="failure",
+                details={},
+                ip_hash=ip_hash,
+            )
+            db.commit()
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid authenticator code.")
+        if not claim_totp_step(user.id, step):
+            record_security_event(
+                db,
+                user_id=user.id,
+                event_type="mfa_totp_replay_blocked",
+                outcome="blocked",
+                details={"step": step},
+                ip_hash=ip_hash,
+            )
+            db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="This authenticator code was already used. Wait for the next 30-second code.",
+            )
+        mfa_cfg.last_verified_at = now
+        return "totp"
+
+    if recovery_code:
+        ok, remaining = consume_recovery_code(mfa_cfg.recovery_code_hashes or [], recovery_code)
+        if not ok:
+            record_security_event(
+                db,
+                user_id=user.id,
+                event_type="mfa_recovery_failed",
+                outcome="failure",
+                details={},
+                ip_hash=ip_hash,
+            )
+            db.commit()
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or already used recovery code.")
+        mfa_cfg.recovery_code_hashes = remaining
+        mfa_cfg.last_verified_at = now
+        record_security_event(
+            db,
+            user_id=user.id,
+            event_type="mfa_recovery_used",
+            outcome="success",
+            details={"remaining_codes": len(remaining)},
+            ip_hash=ip_hash,
+        )
+        return "recovery_code"
+
+    raise HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="Provide either a 6-digit totp_code or a single-use recovery_code.",
+    )
+
+
+@router.post(
+    "/mfa/totp/enroll",
+    dependencies=[Depends(enforce_rate_limit("auth_mfa", settings.rate_limit_auth_per_minute))],
+)
+def mfa_totp_enroll(
+    request: Request,
+    user: User = Depends(require_recent_auth),
+    db: Session = Depends(get_db),
+):
+    if user.role not in ADMIN_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="TOTP MFA enrollment is restricted to administrative accounts.",
+        )
+
+    secret = generate_totp_secret()
+    encrypted = encrypt_totp_secret(secret)
+    cfg = db.query(AdminMfaConfig).filter(AdminMfaConfig.user_id == user.id).first()
+    if not cfg:
+        cfg = AdminMfaConfig(
+            user_id=user.id,
+            encrypted_secret="",
+            pending_encrypted_secret=encrypted,
+            is_enabled=False,
+            recovery_code_hashes=[],
+        )
+        db.add(cfg)
+    else:
+        cfg.pending_encrypted_secret = encrypted
+
+    ip_hash = get_client_ip_hash(request)
+    record_security_event(
+        db,
+        user_id=user.id,
+        event_type="mfa_enroll_started",
+        outcome="success",
+        details={},
+        ip_hash=ip_hash,
+    )
+    db.commit()
+
+    return {
+        "status": "mfa_enrollment_pending",
+        "otpauth_uri": build_totp_uri(secret, user.email),
+        "manual_entry_key": secret,
+        "issuer": settings.totp_issuer,
+        "period_seconds": 30,
+        "digits": 6,
+    }
+
+
+@router.post(
+    "/mfa/totp/verify-enroll",
+    dependencies=[Depends(enforce_rate_limit("auth_mfa", settings.rate_limit_auth_per_minute))],
+)
+def mfa_totp_verify_enroll(
+    payload: MfaTotpCodeRequest,
+    request: Request,
+    user: User = Depends(require_recent_auth),
+    db: Session = Depends(get_db),
+):
+    if user.role not in ADMIN_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="TOTP MFA enrollment is restricted to administrative accounts.",
+        )
+    check_rate_limit_key("auth_mfa_user", str(user.id), 10)
+    cfg = db.query(AdminMfaConfig).filter(AdminMfaConfig.user_id == user.id).first()
+    if not cfg or not cfg.pending_encrypted_secret:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No pending TOTP enrollment found. Start enrollment first.",
+        )
+
+    secret = decrypt_totp_secret(cfg.pending_encrypted_secret)
+    step = verify_totp_code(secret, payload.totp_code)
+    if step is None or not claim_totp_step(user.id, step):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or already used verification code.",
+        )
+
+    recovery_codes = generate_recovery_codes(8)
+    now = datetime.now(timezone.utc)
+    cfg.encrypted_secret = cfg.pending_encrypted_secret
+    cfg.pending_encrypted_secret = None
+    cfg.is_enabled = True
+    cfg.recovery_code_hashes = [hash_recovery_code(c) for c in recovery_codes]
+    cfg.enrolled_at = now
+    cfg.last_verified_at = now
+
+    ip_hash = get_client_ip_hash(request)
+    record_security_event(
+        db,
+        user_id=user.id,
+        event_type="mfa_enrolled",
+        outcome="success",
+        details={"recovery_codes_issued": len(recovery_codes)},
+        ip_hash=ip_hash,
+    )
+    db.add(
+        AuditLog(
+            actor_id=user.id,
+            action="admin_mfa_enrolled",
+            resource_type="user",
+            resource_id=str(user.id),
+            details_json={"role": user.role},
+            ip_hash=ip_hash,
+        )
+    )
+    db.commit()
+
+    return {
+        "status": "mfa_enabled",
+        "recovery_codes": recovery_codes,
+        "message": "Save these single-use recovery codes securely. They will not be shown again.",
+    }
+
+
+@router.post(
+    "/mfa/totp/challenge",
+    response_model=TokenResponse,
+    dependencies=[Depends(enforce_rate_limit("auth_mfa", settings.rate_limit_auth_per_minute))],
+)
+def mfa_totp_challenge(
+    payload: MfaChallengeVerifyRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    flow = decode_flow_token(payload.flow_token, expected_purpose="mfa_login")
+    user_id = uuid.UUID(flow["sub"])
+    user = (
+        db.query(User)
+        .filter(User.id == user_id, User.is_active == True, User.account_status == "active")  # noqa: E712
+        .first()
+    )
+    if not user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Account inactive or not found.")
+
+    cfg = db.query(AdminMfaConfig).filter(AdminMfaConfig.user_id == user.id).first()
+    if not cfg or not cfg.is_enabled or not cfg.encrypted_secret:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="MFA is not enabled on this account.")
+
+    ip_hash = get_client_ip_hash(request)
+    factor_used = _verify_user_mfa_factor(
+        db,
+        user=user,
+        mfa_cfg=cfg,
+        totp_code=payload.totp_code,
+        recovery_code=payload.recovery_code,
+        ip_hash=ip_hash,
+    )
+
+    remember_me = bool(flow.get("rm", False))
+    auth_method = f"{flow.get('am', 'password')}+{factor_used}"
+    return _create_authenticated_session(
+        db,
+        user=user,
+        remember_me=remember_me,
+        auth_method=auth_method,
+        request=request,
+        response=response,
+        mfa_verified=True,
+    )
+
+
+@router.post(
+    "/mfa/totp/recovery-codes/regenerate",
+    dependencies=[Depends(enforce_rate_limit("auth_mfa", settings.rate_limit_auth_per_minute))],
+)
+def mfa_regenerate_recovery_codes(
+    payload: MfaTotpCodeRequest,
+    request: Request,
+    user: User = Depends(require_recent_auth),
+    db: Session = Depends(get_db),
+):
+    if user.role not in ADMIN_ROLES:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Administrative account required.")
+    cfg = db.query(AdminMfaConfig).filter(AdminMfaConfig.user_id == user.id).first()
+    if not cfg or not cfg.is_enabled or not cfg.encrypted_secret:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="MFA is not enabled.")
+
+    ip_hash = get_client_ip_hash(request)
+    _verify_user_mfa_factor(
+        db,
+        user=user,
+        mfa_cfg=cfg,
+        totp_code=payload.totp_code,
+        recovery_code=None,
+        ip_hash=ip_hash,
+    )
+    recovery_codes = generate_recovery_codes(8)
+    cfg.recovery_code_hashes = [hash_recovery_code(c) for c in recovery_codes]
+    record_security_event(
+        db,
+        user_id=user.id,
+        event_type="mfa_recovery_regenerated",
+        outcome="success",
+        details={"count": len(recovery_codes)},
+        ip_hash=ip_hash,
+    )
+    db.commit()
+    return {"status": "recovery_codes_regenerated", "recovery_codes": recovery_codes}

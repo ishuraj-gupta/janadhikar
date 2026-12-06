@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     otp_resend_cooldown_seconds: int = 60
     otp_max_attempts: int = 5
     captcha_enabled: bool = Field(default=True)
+    admin_mfa_required: bool = Field(default=False)
+    totp_issuer: str = Field(default="JanAdhikar")
     max_failed_login_attempts: int = 5
     lockout_minutes: int = 15
     anon_ai_free_limit: int = 3

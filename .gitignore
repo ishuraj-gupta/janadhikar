@@ -12,6 +12,7 @@ backend/*.sqlite3
 *.db
 *.sqlite3
 *.dump
+.pytest_cache/
 backend/.pytest_cache/
 
 # Node / Next.js
@@ -19,5 +20,6 @@ frontend/node_modules/
 frontend/.next/
 frontend/out/
 
-# Local ON/OFF runtime PIDs & logs
+# Local ON/OFF runtime PIDs, logs & IDE agent skills
 .runtime/
+.agents/

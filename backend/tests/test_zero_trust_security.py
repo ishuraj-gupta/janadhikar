@@ -947,3 +947,273 @@ def test_production_captcha_configuration_guard():
         environment="development",
         captcha_enabled=True,
     ).validate_production_security()
+
+
+def test_distributed_security_state_and_fail_closed_captcha(monkeypatch):
+    from fastapi import HTTPException
+    from app.core import captcha as captcha_mod
+    from app.core import rate_limit as rl_mod
+    from app.core.captcha import generate_captcha_challenge, verify_captcha_challenge
+
+    class FakeRedis:
+        def __init__(self):
+            self.kv = {}
+
+        def incr(self, key):
+            val = int(self.kv.get(key, 0)) + 1
+            self.kv[key] = str(val)
+            return val
+
+        def expire(self, key, ttl):
+            return True
+
+        def set(self, key, value, ex=None, nx=False):
+            if nx and key in self.kv:
+                return False
+            self.kv[key] = value
+            return True
+
+        def setex(self, key, ttl, value):
+            self.kv[key] = value
+
+        def get(self, key):
+            return self.kv.get(key)
+
+    class BrokenRedis:
+        def set(self, *args, **kwargs):
+            raise ConnectionError("Redis unavailable")
+
+    fake_redis = FakeRedis()
+    prev_redis_url = rl_mod.settings.redis_url
+    prev_cap_redis = captcha_mod.get_settings().redis_url
+    prev_cap_enabled = captcha_mod.get_settings().captcha_enabled
+
+    try:
+        rl_mod.settings.redis_url = "redis://localhost:6379/0"
+        captcha_mod.get_settings().redis_url = "redis://localhost:6379/0"
+        captcha_mod.get_settings().captcha_enabled = True
+        monkeypatch.setattr(rl_mod, "_get_redis", lambda: fake_redis)
+
+        # 1. Shared rate-limit counter across calls
+        for _ in range(3):
+            rl_mod.check_rate_limit_key("dist_test", "user-1", 3)
+        with pytest.raises(HTTPException) as exc_rl:
+            rl_mod.check_rate_limit_key("dist_test", "user-1", 3)
+        assert exc_rl.value.status_code == 429
+
+        # 2. Cross-worker CAPTCHA replay protection via shared Redis NX
+        cap = generate_captcha_challenge()
+        decoded = jwt.decode(
+            cap["captcha_token"],
+            captcha_mod.get_settings().secret_key,
+            algorithms=[captcha_mod.get_settings().jwt_algorithm],
+        )
+        # Solve with known code via deterministic hash match using a helper challenge
+        known_code = "AB34C"
+        token = jwt.encode(
+            {
+                "purpose": "captcha",
+                "jti": uuid.uuid4().hex,
+                "code_hash": captcha_mod._hash_answer(known_code),
+                "exp": decoded["exp"],
+            },
+            captcha_mod.get_settings().secret_key,
+            algorithm=captcha_mod.get_settings().jwt_algorithm,
+        )
+        verify_captcha_challenge(token, known_code)
+        with pytest.raises(HTTPException) as exc_replay:
+            verify_captcha_challenge(token, known_code)
+        assert exc_replay.value.status_code == 400
+
+        # 3. Store outage must fail closed (503) when redis_url is configured
+        monkeypatch.setattr(rl_mod, "_get_redis", lambda: BrokenRedis())
+        token2 = jwt.encode(
+            {
+                "purpose": "captcha",
+                "jti": uuid.uuid4().hex,
+                "code_hash": captcha_mod._hash_answer(known_code),
+                "exp": decoded["exp"],
+            },
+            captcha_mod.get_settings().secret_key,
+            algorithm=captcha_mod.get_settings().jwt_algorithm,
+        )
+        with pytest.raises(HTTPException) as exc_down:
+            verify_captcha_challenge(token2, known_code)
+        assert exc_down.value.status_code == 503
+    finally:
+        rl_mod.settings.redis_url = prev_redis_url
+        captcha_mod.get_settings().redis_url = prev_cap_redis
+        captcha_mod.get_settings().captcha_enabled = prev_cap_enabled
+
+
+def test_admin_totp_mfa_end_to_end(monkeypatch):
+    from app.core import mfa as mfa_mod
+    from app.core import security as sec_mod
+    from app.models.models import AdminMfaConfig
+
+    # Create a citizen, a state_admin, and a super_admin in isolated test DB
+    _register_and_activate("User One", "mfa.citizen@example.org", "9811110001", "Vn7!CobaltOak#26")
+    admin_uid = uuid.UUID(_register_and_activate("State Officer", "mfa.admin@example.org", "9811110002", "Km9!AmberRidge#26"))
+    super_uid = uuid.UUID(_register_and_activate("Chief Officer", "mfa.super@example.org", "9811110003", "Pq4!SilverPine#26"))
+    db = TestingSessionLocal()
+    admin_user = db.query(User).filter(User.id == admin_uid).first()
+    admin_user.role = "state_admin"
+    admin_user.assigned_state_code = "MH"
+    super_user = db.query(User).filter(User.id == super_uid).first()
+    super_user.role = "super_admin"
+    db.commit()
+    db.close()
+
+    citizen_login = _login("mfa.citizen@example.org", "Vn7!CobaltOak#26")
+    citizen_headers = {"Authorization": f"Bearer {citizen_login['access_token']}"}
+    assert client.post("/api/v1/auth/mfa/totp/enroll", headers=citizen_headers).status_code == 403
+
+    prev_mfa_req = sec_mod.settings.admin_mfa_required
+    try:
+        sec_mod.settings.admin_mfa_required = True
+
+        # 1. Admin without MFA verified cannot access /admin/analytics when admin_mfa_required=True
+        admin_login = _login("mfa.admin@example.org", "Km9!AmberRidge#26")
+        admin_headers = {"Authorization": f"Bearer {admin_login['access_token']}"}
+        blocked = client.get("/api/v1/admin/analytics", headers=admin_headers)
+        assert blocked.status_code == 403
+
+        # 2. Admin can enroll in TOTP MFA (secret encrypted at rest)
+        enroll = client.post("/api/v1/auth/mfa/totp/enroll", headers=admin_headers)
+        assert enroll.status_code == 200, enroll.text
+        enroll_data = enroll.json()
+        assert enroll_data["otpauth_uri"].startswith("otpauth://totp/")
+        secret = enroll_data["manual_entry_key"]
+
+        db = TestingSessionLocal()
+        cfg = db.query(AdminMfaConfig).filter(AdminMfaConfig.user_id == admin_uid).first()
+        assert cfg is not None
+        assert secret not in (cfg.pending_encrypted_secret or "")
+        assert not cfg.is_enabled
+        db.close()
+
+        # 3. Wrong TOTP fails verify-enroll; valid TOTP activates MFA and issues 8 recovery codes
+        bad_verify = client.post(
+            "/api/v1/auth/mfa/totp/verify-enroll",
+            json={"totp_code": "000000"},
+            headers=admin_headers,
+        )
+        assert bad_verify.status_code == 401
+
+        base_ts = 1_700_000_010
+        monkeypatch.setattr(mfa_mod.time, "time", lambda: base_ts)
+        code1 = mfa_mod.generate_totp_code(secret, now_ts=base_ts)
+        ok_verify = client.post(
+            "/api/v1/auth/mfa/totp/verify-enroll",
+            json={"totp_code": code1},
+            headers=admin_headers,
+        )
+        assert ok_verify.status_code == 200, ok_verify.text
+        recovery_codes = ok_verify.json()["recovery_codes"]
+        assert len(recovery_codes) == 8
+
+        # 4. Login (password + email OTP) now requires MFA challenge
+        step1 = client.post(
+            "/api/v1/auth/login/email",
+            json={"email": "mfa.admin@example.org", "password": "Km9!AmberRidge#26"},
+        )
+        assert step1.status_code == 200, step1.text
+        assert step1.json()["status"] == "login_otp_required"
+        step1_otp = _notifier.emails[-1]["otp"]
+        step2 = client.post(
+            "/api/v1/auth/login/verify-otp",
+            json={
+                "flow_token": step1.json()["flow_token"],
+                "challenge_id": step1.json()["challenge_id"],
+                "otp": step1_otp,
+            },
+        )
+        assert step2.status_code == 200, step2.text
+        assert step2.json()["status"] == "mfa_required"
+        flow_token = step2.json()["flow_token"]
+
+        # Replaying code1 from the same time step must be blocked
+        replay_step = client.post(
+            "/api/v1/auth/mfa/totp/challenge",
+            json={"flow_token": flow_token, "totp_code": code1},
+        )
+        assert replay_step.status_code == 401
+
+        # Next 30s window code succeeds and grants admin access + preserves mfa claim on refresh
+        ts2 = base_ts + 30
+        monkeypatch.setattr(mfa_mod.time, "time", lambda: ts2)
+        code2 = mfa_mod.generate_totp_code(secret, now_ts=ts2)
+        mfa_ok = client.post(
+            "/api/v1/auth/mfa/totp/challenge",
+            json={"flow_token": flow_token, "totp_code": code2},
+        )
+        assert mfa_ok.status_code == 200, mfa_ok.text
+        mfa_tokens = mfa_ok.json()
+        mfa_headers = {"Authorization": f"Bearer {mfa_tokens['access_token']}"}
+        assert client.get("/api/v1/admin/analytics", headers=mfa_headers).status_code == 200
+
+        refreshed = client.post(
+            "/api/v1/auth/refresh",
+            json={"refresh_token": mfa_tokens["refresh_token"]},
+        )
+        assert refreshed.status_code == 200
+        ref_headers = {"Authorization": f"Bearer {refreshed.json()['access_token']}"}
+        assert client.get("/api/v1/admin/analytics", headers=ref_headers).status_code == 200
+
+        # 5. Reauthentication requires TOTP when MFA is enabled
+        reauth_no_mfa = client.post(
+            "/api/v1/auth/reauthenticate",
+            json={"password": "Km9!AmberRidge#26"},
+            headers=ref_headers,
+        )
+        assert reauth_no_mfa.status_code == 400
+
+        ts3 = base_ts + 60
+        monkeypatch.setattr(mfa_mod.time, "time", lambda: ts3)
+        code3 = mfa_mod.generate_totp_code(secret, now_ts=ts3)
+        reauth_ok = client.post(
+            "/api/v1/auth/reauthenticate",
+            json={"password": "Km9!AmberRidge#26", "totp_code": code3},
+            headers=ref_headers,
+        )
+        assert reauth_ok.status_code == 200
+
+        # 6. Single-use recovery code works once and is rejected on reuse
+        step_rec = client.post(
+            "/api/v1/auth/login/email",
+            json={"email": "mfa.admin@example.org", "password": "Km9!AmberRidge#26"},
+        )
+        step_rec2 = client.post(
+            "/api/v1/auth/login/verify-otp",
+            json={
+                "flow_token": step_rec.json()["flow_token"],
+                "challenge_id": step_rec.json()["challenge_id"],
+                "otp": _notifier.emails[-1]["otp"],
+            },
+        )
+        rec_flow = step_rec2.json()["flow_token"]
+        rec_ok = client.post(
+            "/api/v1/auth/mfa/totp/challenge",
+            json={"flow_token": rec_flow, "recovery_code": recovery_codes[0]},
+        )
+        assert rec_ok.status_code == 200
+
+        rec_reuse = client.post(
+            "/api/v1/auth/mfa/totp/challenge",
+            json={"flow_token": rec_flow, "recovery_code": recovery_codes[0]},
+        )
+        assert rec_reuse.status_code == 401
+
+        # 7. Super admin MFA reset disables MFA and revokes target admin's sessions
+        sec_mod.settings.admin_mfa_required = False
+        super_login = _login("mfa.super@example.org", "Pq4!SilverPine#26")
+        super_headers = {"Authorization": f"Bearer {super_login['access_token']}"}
+        reset_res = client.post(
+            f"/api/v1/admin/users/{admin_uid}/mfa/reset",
+            headers=super_headers,
+        )
+        assert reset_res.status_code == 200
+        assert reset_res.json()["mfa_reset"] is True
+        assert client.get("/api/v1/users/me", headers=ref_headers).status_code == 401
+    finally:
+        sec_mod.settings.admin_mfa_required = prev_mfa_req

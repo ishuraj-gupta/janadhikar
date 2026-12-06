@@ -88,6 +88,18 @@ class RecoveryResetPasswordRequest(BaseModel):
 class ReauthenticateRequest(BaseModel):
     password: Optional[str] = Field(default=None, max_length=128)
     google_id_token: Optional[str] = Field(default=None, max_length=8192)
+    totp_code: Optional[str] = Field(default=None, max_length=12)
+    recovery_code: Optional[str] = Field(default=None, max_length=32)
+
+
+class MfaTotpCodeRequest(BaseModel):
+    totp_code: str = Field(min_length=6, max_length=12)
+
+
+class MfaChallengeVerifyRequest(BaseModel):
+    flow_token: str = Field(min_length=10, max_length=2048)
+    totp_code: Optional[str] = Field(default=None, max_length=12)
+    recovery_code: Optional[str] = Field(default=None, max_length=32)
 
 
 class ChangePasswordRequest(BaseModel):
