@@ -1,8 +1,20 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { CheckCircle2, ExternalLink, Flag, ShieldCheck } from "lucide-react";
+import { CheckCircle2, ExternalLink, Flag, PhoneCall, ShieldCheck } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { Breadcrumbs } from "@/components/Breadcrumbs";
+
+const NATIONAL_HELPLINES = [
+  { name: "Cyber Crime Helpline", number: "1930", scope: "Financial fraud & cyber complaints (cybercrime.gov.in)" },
+  { name: "PM-JAY Ayushman Bharat", number: "14555", scope: "Hospital empanelment & health card assistance" },
+  { name: "PM-KISAN Farmer Helpline", number: "155261", scope: "Installment status, e-KYC & DBT verification" },
+  { name: "National Consumer Helpline", number: "1915", scope: "Consumer disputes & e-commerce grievances" },
+  { name: "Women Helpline (All India)", number: "181", scope: "24x7 emergency & support assistance" },
+  { name: "Childline India", number: "1098", scope: "Emergency child protection & assistance" },
+  { name: "NFSA / Ration Card", number: "1967", scope: "ONORC & PDS ration grievance support" },
+  { name: "CPGRAMS Central Portal", number: "pgportal.gov.in", scope: "Official Central & State public grievance portal" },
+];
 
 export default function SourcesPage() {
   const [data, setData] = useState<{ sources: any[]; verified_articles: any[] }>({
@@ -45,15 +57,33 @@ export default function SourcesPage() {
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-10">
-      <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm">
+      <Breadcrumbs items={[{ labelEn: "Sources & Helplines", labelHi: "स्रोत एवं हेल्पलाइन" }]} />
+      <div className="ja-card p-6 sm:p-8">
         <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-primary bg-emerald-50 px-3 py-1 rounded-full">
           <ShieldCheck className="w-3.5 h-3.5" /> Source Verification Architecture
         </span>
-        <h1 className="text-3xl font-bold text-secondary mt-3">Knowledge & Official Sources Registry</h1>
+        <h1 className="text-3xl font-semibold text-secondary mt-3">Knowledge & Official Sources Registry</h1>
         <p className="text-muted mt-2 max-w-3xl">
           Every published article, scheme rule, and diagnostic step on JanAdhikar is backed by official government portals (.gov.in / .nic.in / statutory bodies) and undergoes independent author → reviewer → approver verification.
         </p>
       </div>
+
+      {/* Verified National Citizen Helplines */}
+      <section className="space-y-4">
+        <div className="flex items-center gap-2">
+          <PhoneCall className="w-5 h-5 text-primary" strokeWidth={1.5} aria-hidden="true" />
+          <h2 className="text-xl font-semibold text-secondary">National Citizen Helplines</h2>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {NATIONAL_HELPLINES.map((h) => (
+            <div key={h.name} className="ja-card p-4 space-y-1">
+              <div className="text-xs font-medium text-muted">{h.name}</div>
+              <div className="text-lg font-semibold text-primary tabular-nums">{h.number}</div>
+              <p className="text-xs text-muted leading-relaxed">{h.scope}</p>
+            </div>
+          ))}
+        </div>
+      </section>
 
       {/* Official Publishers */}
       <section className="space-y-4">

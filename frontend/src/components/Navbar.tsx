@@ -1,16 +1,29 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Menu, X, Globe, Eye, ShieldAlert, User, LogOut } from "lucide-react";
+import { Menu, X, Globe, Eye, ShieldAlert, User, LogOut, Search } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { JanAdhikarLogoMark } from "@/components/JanAdhikarLogo";
+import { SearchCommandModal } from "@/components/SearchCommandModal";
 
 export function Navbar() {
   const { lang, setLang, highContrast, setHighContrast, user, logout, t } = useApp();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const pathname = usePathname();
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const navItems = [
     { href: "/", label: t.nav.home },
@@ -103,6 +116,18 @@ export function Navbar() {
         </nav>
 
         <div className="hidden lg:flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setSearchOpen(true)}
+            className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs text-muted h-9 transition-colors duration-150"
+            aria-label={lang === "hi" ? "त्वरित खोज खोलें" : "Open quick search"}
+          >
+            <Search className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+            <span>{lang === "hi" ? "खोजें" : "Search"}</span>
+            <kbd className="hidden xl:inline-block px-1.5 py-0.5 text-[10px] font-mono bg-white border border-slate-200 rounded text-slate-500">
+              Ctrl K
+            </kbd>
+          </button>
           {user ? (
             <>
               <Link
@@ -142,6 +167,14 @@ export function Navbar() {
         </div>
 
         <div className="lg:hidden flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setSearchOpen(true)}
+            className="p-2 rounded-lg border border-slate-200 text-secondary h-10 w-10 inline-flex items-center justify-center shrink-0 transition-colors duration-150 hover:bg-slate-50"
+            aria-label={lang === "hi" ? "त्वरित खोज खोलें" : "Open quick search"}
+          >
+            <Search className="w-4 h-4" strokeWidth={1.5} />
+          </button>
           {!user && (
             <Link
               href="/login"
@@ -207,6 +240,7 @@ export function Navbar() {
           )}
         </div>
       )}
+      <SearchCommandModal open={searchOpen} onClose={() => setSearchOpen(false)} />
     </header>
   );
 }

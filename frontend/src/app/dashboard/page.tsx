@@ -35,8 +35,11 @@ export default function UserDashboardPage() {
   const [errMsg, setErrMsg] = useState("");
 
   // Security panel states
-  const [securityPanel, setSecurityPanel] = useState<"none" | "password" | "email" | "phone">("none");
+  const [securityPanel, setSecurityPanel] = useState<"none" | "password" | "email" | "phone" | "mfa">("none");
   const [reauthPassword, setReauthPassword] = useState("");
+  const [mfaPending, setMfaPending] = useState<{ otpauth_uri: string; manual_entry_key: string } | null>(null);
+  const [mfaTotpCode, setMfaTotpCode] = useState("");
+  const [mfaRecoveryCodes, setMfaRecoveryCodes] = useState<string[]>([]);
 
   // Change password state
   const [currentPw, setCurrentPw] = useState("");
@@ -212,6 +215,45 @@ export default function UserDashboardPage() {
         token: accessToken,
         body: JSON.stringify({ password: reauthPassword }),
       });
+    }
+  };
+
+  const handleStartMfaEnroll = async () => {
+    setErrMsg("");
+    setMsg("");
+    setMfaRecoveryCodes([]);
+    try {
+      await ensureRecentAuthIfPasswordEntered();
+      const res = await apiFetch("/auth/mfa/totp/enroll", {
+        method: "POST",
+        token: accessToken,
+      });
+      setMfaPending({
+        otpauth_uri: res.otpauth_uri,
+        manual_entry_key: res.manual_entry_key,
+      });
+    } catch (err: any) {
+      setErrMsg(err.message || "Unable to start TOTP MFA enrollment.");
+    }
+  };
+
+  const handleVerifyMfaEnroll = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrMsg("");
+    setMsg("");
+    try {
+      await ensureRecentAuthIfPasswordEntered();
+      const res = await apiFetch("/auth/mfa/totp/verify-enroll", {
+        method: "POST",
+        token: accessToken,
+        body: JSON.stringify({ totp_code: mfaTotpCode.trim() }),
+      });
+      setMfaRecoveryCodes(res.recovery_codes || []);
+      setMfaPending(null);
+      setMfaTotpCode("");
+      setMsg("Admin TOTP MFA enabled. Save your single-use recovery codes below.");
+    } catch (err: any) {
+      setErrMsg(err.message || "Invalid authenticator verification code.");
     }
   };
 
@@ -565,7 +607,93 @@ export default function UserDashboardPage() {
               >
                 <Smartphone className="w-3.5 h-3.5 text-primary" /> Change Mobile (SMS OTP)
               </button>
+              {u.role !== "citizen" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSecurityPanel(securityPanel === "mfa" ? "none" : "mfa");
+                    setContactOtp(null);
+                    setErrMsg("");
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-secondary hover:bg-slate-50"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 text-primary" /> Admin TOTP MFA
+                </button>
+              )}
             </div>
+
+            {securityPanel === "mfa" && u.role !== "citizen" && (
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-semibold text-secondary">Administrator Authenticator (TOTP)</h3>
+                    <p className="text-xs text-muted">
+                      Protect administrative access with an authenticator app and single-use recovery codes.
+                    </p>
+                  </div>
+                  {!mfaPending && (
+                    <button
+                      type="button"
+                      onClick={handleStartMfaEnroll}
+                      className="ja-btn-primary h-9 px-3 text-xs"
+                    >
+                      Generate Setup Key
+                    </button>
+                  )}
+                </div>
+
+                {profileData?.user?.has_password !== false && (
+                  <PasswordInput
+                    id="dash-mfa-reauth"
+                    label="Current Password (required if recent auth expired)"
+                    value={reauthPassword}
+                    onChange={setReauthPassword}
+                    placeholder="Optional if just signed in"
+                  />
+                )}
+
+                {mfaPending && (
+                  <form onSubmit={handleVerifyMfaEnroll} className="space-y-3 pt-2 border-t border-slate-200">
+                    <div className="text-xs space-y-1">
+                      <div className="font-medium text-secondary">Manual Setup Key (Base32):</div>
+                      <code className="block p-2 rounded bg-white border border-slate-200 font-mono text-xs break-all select-all">
+                        {mfaPending.manual_entry_key}
+                      </code>
+                    </div>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        required
+                        value={mfaTotpCode}
+                        onChange={(e) => setMfaTotpCode(e.target.value)}
+                        placeholder="Enter 6-digit authenticator code"
+                        className="ja-input flex-1 font-mono"
+                      />
+                      <button type="submit" className="ja-btn-primary h-10 px-4 text-xs shrink-0">
+                        Verify & Enable MFA
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {mfaRecoveryCodes.length > 0 && (
+                  <div className="p-3 rounded-lg bg-white border border-emerald-200 space-y-2">
+                    <div className="text-xs font-semibold text-primary">
+                      Single-Use Recovery Codes (save securely — shown once):
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {mfaRecoveryCodes.map((code) => (
+                        <code key={code} className="px-2 py-1 rounded bg-slate-50 border border-slate-200 font-mono text-xs text-center">
+                          {code}
+                        </code>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             {securityPanel === "password" && (
               <form onSubmit={handleChangePassword} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">

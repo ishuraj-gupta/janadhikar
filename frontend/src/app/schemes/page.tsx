@@ -2,10 +2,11 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { ExternalLink, Filter, Search } from "lucide-react";
+import { ExternalLink, Filter, RotateCcw, Search } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { apiFetch } from "@/lib/api";
 import { SkeletonCards } from "@/components/SkeletonCards";
+import { Breadcrumbs } from "@/components/Breadcrumbs";
 
 export default function SchemesPage() {
   const { lang } = useApp();
@@ -13,12 +14,18 @@ export default function SchemesPage() {
   const [states, setStates] = useState<any[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
   const [q, setQ] = useState("");
+  const [debouncedQ, setDebouncedQ] = useState("");
   const [stateFilter, setStateFilter] = useState("");
   const [catFilter, setCatFilter] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
   const [targetFilter, setTargetFilter] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQ(q.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [q]);
 
   useEffect(() => {
     apiFetch("/states").then((r) => setStates(r.items || [])).catch(() => {});
@@ -29,7 +36,7 @@ export default function SchemesPage() {
     setLoading(true);
     setError("");
     const params = new URLSearchParams();
-    if (q.trim()) params.set("q", q.trim());
+    if (debouncedQ) params.set("q", debouncedQ);
     if (stateFilter) params.set("state", stateFilter);
     if (catFilter) params.set("category", catFilter);
     if (typeFilter) params.set("scheme_type", typeFilter);
@@ -43,10 +50,21 @@ export default function SchemesPage() {
         setError(err?.message || (lang === "hi" ? "योजनाएं लोड नहीं हो सकीं।" : "Unable to load schemes right now."));
       })
       .finally(() => setLoading(false));
-  }, [q, stateFilter, catFilter, typeFilter, targetFilter, lang]);
+  }, [debouncedQ, stateFilter, catFilter, typeFilter, targetFilter, lang]);
+
+  const hasActiveFilters = Boolean(q.trim() || stateFilter || catFilter || typeFilter || targetFilter);
+  const resetFilters = () => {
+    setQ("");
+    setDebouncedQ("");
+    setStateFilter("");
+    setCatFilter("");
+    setTypeFilter("");
+    setTargetFilter("");
+  };
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
+      <Breadcrumbs items={[{ labelEn: "Government Schemes", labelHi: "सरकारी योजनाएं" }]} />
       <div>
         <h1 className="text-3xl font-semibold text-secondary tracking-tight">
           {lang === "hi" ? "सरकारी योजना निर्देशिका" : "Explore Verified Government Schemes"}
@@ -60,9 +78,28 @@ export default function SchemesPage() {
 
       {/* Filters Bar */}
       <div className="ja-card p-5 space-y-4">
-        <div className="flex items-center gap-2 text-sm font-semibold text-secondary">
-          <Filter className="w-4 h-4 text-primary" strokeWidth={1.5} />
-          <span>{lang === "hi" ? "फ़िल्टर एवं खोज" : "Search & Filters"}</span>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-sm font-semibold text-secondary">
+            <Filter className="w-4 h-4 text-primary" strokeWidth={1.5} />
+            <span>{lang === "hi" ? "फ़िल्टर एवं खोज" : "Search & Filters"}</span>
+          </div>
+          <div className="flex items-center gap-3 text-xs">
+            {!loading && (
+              <span className="text-muted tabular-nums">
+                {lang === "hi" ? `${schemes.length} योजनाएं मिलीं` : `${schemes.length} schemes found`}
+              </span>
+            )}
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="inline-flex items-center gap-1 text-primary font-medium hover:underline"
+              >
+                <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.5} />
+                <span>{lang === "hi" ? "फ़िल्टर हटाएं" : "Reset filters"}</span>
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
