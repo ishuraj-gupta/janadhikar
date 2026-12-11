@@ -28,6 +28,7 @@ from app.models.models import (
     Category,
     ContentReport,
     Feedback,
+    GovernmentNews,
     KnowledgeArticle,
     KnowledgeChunk,
     OfficialSource,
@@ -883,3 +884,74 @@ def cron_scheme_sync(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid sync token.")
     result = run_official_source_sync(db)
     return {"ok": True, **result}
+
+
+@router.get(
+    "/news",
+    dependencies=[Depends(enforce_rate_limit("admin_ops", 60))],
+)
+def list_admin_news_queue(
+    status_filter: str = "level_2_pending",
+    actor: User = Depends(require_roles("reviewer", "approver", "super_admin", "researcher")),
+    db: Session = Depends(get_db),
+):
+    rows = (
+        db.query(GovernmentNews)
+        .filter(GovernmentNews.verification_status == status_filter)
+        .order_by(GovernmentNews.created_at.desc())
+        .limit(100)
+        .all()
+    )
+    return {
+        "items": [
+            {
+                "id": str(n.id),
+                "headline": n.headline,
+                "summary": n.summary,
+                "category": n.category,
+                "jurisdiction_scope": n.jurisdiction_scope,
+                "state_code": n.state_code,
+                "department": n.department,
+                "source_name": n.source_name,
+                "source_url": n.source_url,
+                "verification_status": n.verification_status,
+                "created_at": n.created_at.isoformat(),
+            }
+            for n in rows
+        ]
+    }
+
+
+@router.post(
+    "/news/{news_id}/verify",
+    dependencies=[Depends(enforce_rate_limit("admin_ops", 60))],
+)
+def verify_government_news(
+    news_id: uuid.UUID,
+    decision: str,
+    request: Request,
+    actor: User = Depends(require_roles("reviewer", "approver", "super_admin")),
+    db: Session = Depends(get_db),
+):
+    if decision not in ("level_1_verified", "level_3_rejected"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Decision must be 'level_1_verified' or 'level_3_rejected'.",
+        )
+    item = db.query(GovernmentNews).filter(GovernmentNews.id == news_id).first()
+    if not item:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="News item not found.")
+    old_status = item.verification_status
+    item.verification_status = decision
+    item.reviewed_by = actor.id
+    _log_audit(
+        db,
+        actor,
+        "government_news_verified",
+        "government_news",
+        str(item.id),
+        {"old_status": old_status, "new_status": decision, "source_url": item.source_url},
+        request,
+    )
+    db.commit()
+    return {"id": str(item.id), "verification_status": item.verification_status}

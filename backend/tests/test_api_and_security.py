@@ -63,6 +63,8 @@ app.dependency_overrides[get_notification_service] = lambda: _test_notifier
 def setup_database():
     from app.core.config import get_settings
 
+    app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_notification_service] = lambda: _test_notifier
     get_settings().captcha_enabled = False
     Base.metadata.create_all(bind=engine)
     db = TestingSessionLocal()

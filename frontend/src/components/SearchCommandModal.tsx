@@ -79,6 +79,15 @@ const QUICK_DESTINATIONS: QuickLink[] = [
     icon: MapPin,
   },
   {
+    href: "/news",
+    titleEn: "Government News & Official Notices",
+    titleHi: "सरकारी समाचार एवं सूचनाएं",
+    categoryEn: "Intelligence",
+    categoryHi: "सूचनाएं",
+    keywords: "news notice circular update pib announcement",
+    icon: BookOpen,
+  },
+  {
     href: "/sources",
     titleEn: "Verified Sources & Citizen Helplines",
     titleHi: "सत्यापित स्रोत एवं नागरिक हेल्पलाइन",
