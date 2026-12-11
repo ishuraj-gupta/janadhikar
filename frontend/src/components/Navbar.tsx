@@ -83,16 +83,16 @@ export function Navbar() {
 
       {/* Main Navigation Bar */}
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2 sm:gap-4">
-        <Link href="/" className="flex items-center gap-2.5 min-w-0 focus:outline-none focus:ring-2 focus:ring-primary rounded-lg p-1">
+        <Link href="/" className="flex items-center gap-2 min-w-0 focus:outline-none focus:ring-2 focus:ring-primary rounded-lg p-1">
           <JanAdhikarLogoMark
-            size={36}
+            size={34}
             className="shrink-0"
           />
           <div className="min-w-0">
-            <span className="block font-semibold text-base sm:text-lg tracking-tight text-secondary leading-none truncate">
+            <span className="block font-semibold text-sm sm:text-lg tracking-tight text-secondary leading-none whitespace-nowrap">
               {t.brand}
             </span>
-            <span className="block text-xs font-normal text-primary mt-1 leading-none truncate">{t.tagline}</span>
+            <span className="hidden sm:block text-xs font-normal text-primary mt-1 leading-none truncate">{t.tagline}</span>
           </div>
         </Link>
 

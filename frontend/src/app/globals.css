@@ -36,6 +36,21 @@
   .ja-badge {
     @apply inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium;
   }
+  .ja-eyebrow {
+    @apply inline-flex items-center gap-1.5 text-xs font-medium text-primary;
+  }
+  .ja-page-title {
+    @apply text-2xl sm:text-3xl font-semibold text-secondary tracking-tight;
+  }
+  .ja-alert-error {
+    @apply rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800;
+  }
+  .ja-alert-success {
+    @apply rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900;
+  }
+  .ja-alert-warning {
+    @apply rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900;
+  }
 }
 
 html {

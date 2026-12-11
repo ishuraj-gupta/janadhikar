@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { ArrowRight, ExternalLink, Mail, ShieldCheck } from "lucide-react";
+import { Breadcrumbs } from "@/components/Breadcrumbs";
 
 export const metadata: Metadata = {
   title: "About JanAdhikar — Founded by Ishuraj Gupta",
@@ -17,12 +18,13 @@ export const metadata: Metadata = {
 export default function AboutPage() {
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-8">
+      <Breadcrumbs items={[{ labelEn: "About JanAdhikar", labelHi: "जनअधिकार के बारे में" }]} />
       {/* 1. About the Platform */}
-      <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm space-y-4">
-        <span className="inline-block text-xs font-bold uppercase tracking-wider text-primary">
+      <section className="ja-card p-6 sm:p-8 space-y-4">
+        <span className="ja-eyebrow uppercase tracking-wider">
           About the Platform
         </span>
-        <h1 className="text-3xl font-bold text-secondary">
+        <h1 className="ja-page-title">
           JanAdhikar — Your Rights. Your Solutions.
         </h1>
         <p className="text-ink leading-relaxed">
@@ -93,9 +95,9 @@ export default function AboutPage() {
             &ldquo;This is an independent initiative built around accessibility, transparency, and
             citizen empowerment.&rdquo;
           </p>
-          <footer className="pt-2 text-xs font-semibold text-emerald-300">
+          <cite className="block not-italic pt-2 text-xs font-semibold text-emerald-300">
             — Ishuraj Gupta, Founder &amp; Creator, JanAdhikar
-          </footer>
+          </cite>
         </blockquote>
       </section>
 
