@@ -217,6 +217,7 @@ def test_document_drafting_blocks_sensitive_fields():
     )
     assert ok_resp.status_code == 200
     assert "सीता देवी" in ok_resp.json()["rendered_content"]
+    assert "[additional_details]" not in ok_resp.json()["rendered_content"]
 
     blocked_resp = client.post(
         "/api/v1/ai/draft",
