@@ -26,7 +26,7 @@ const config: Config = {
         info: "#1D4ED8",
       },
       fontFamily: {
-        sans: ["var(--font-inter)", "var(--font-devanagari)", "system-ui", "sans-serif"],
+        sans: ['"Inter"', '"Noto Sans Devanagari"', "system-ui", "sans-serif"],
       },
     },
   },
