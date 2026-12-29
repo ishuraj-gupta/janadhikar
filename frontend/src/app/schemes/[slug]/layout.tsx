@@ -16,6 +16,7 @@ export async function generateMetadata({
   try {
     const res = await fetch(`${API_BASE}/schemes/${encodeURIComponent(slug)}`, {
       next: { revalidate: 3600 },
+      signal: AbortSignal.timeout(4000),
     });
     if (res.ok) {
       const data = await res.json();
