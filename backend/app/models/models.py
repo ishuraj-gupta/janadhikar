@@ -571,4 +571,27 @@ class AdminMfaConfig(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
 
 
+class GovernmentNews(Base):
+    __tablename__ = "government_news"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    headline: Mapped[str] = mapped_column(String(300), nullable=False)
+    summary: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    details: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    category: Mapped[str] = mapped_column(String(64), default="welfare", nullable=False, index=True)
+    jurisdiction_scope: Mapped[str] = mapped_column(String(24), default="national", nullable=False, index=True)  # national | state
+    state_code: Mapped[str | None] = mapped_column(String(10), nullable=True, index=True)
+    department: Mapped[str] = mapped_column(String(160), default="Central Ministry", nullable=False)
+    published_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    effective_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    source_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    source_url: Mapped[str] = mapped_column(String(500), nullable=False)
+    content_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    verification_status: Mapped[str] = mapped_column(String(32), default="level_2_pending", nullable=False, index=True)
+    related_scheme_slug: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    reviewed_by: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+
 Index("ix_knowledge_chunks_article_idx", KnowledgeChunk.article_id, KnowledgeChunk.chunk_index)

@@ -1,7 +1,8 @@
 """Public directory, categories, problem workflows, templates, sources, reports & contact APIs."""
 
 import json
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -10,6 +11,7 @@ from app.models.models import (
     Category,
     ContactInquiry,
     ContentReport,
+    GovernmentNews,
     KnowledgeArticle,
     OfficialSource,
     ProblemType,
@@ -281,3 +283,67 @@ def submit_contact(payload: ContactRequest, db: Session = Depends(get_db)):
     db.add(inquiry)
     db.commit()
     return {"status": "received", "id": str(inquiry.id)}
+
+
+@router.get("/news", dependencies=[Depends(enforce_rate_limit("public_news", 120))])
+def list_verified_government_news(
+    state: str | None = None,
+    category: str | None = None,
+    q: str | None = None,
+    limit: int = Query(default=30, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+):
+    """Return ONLY Level-1 Verified official government announcements and updates."""
+    query = db.query(GovernmentNews).filter(GovernmentNews.verification_status == "level_1_verified")
+    if state:
+        st = state.strip().upper()
+        if st == "NATIONAL":
+            query = query.filter(GovernmentNews.jurisdiction_scope == "national")
+        else:
+            query = query.filter(
+                or_(
+                    GovernmentNews.state_code == st,
+                    GovernmentNews.jurisdiction_scope == "national",
+                )
+            )
+    if category:
+        query = query.filter(GovernmentNews.category == category.strip().lower())
+    if q and q.strip():
+        term = f"%{q.strip()}%"
+        query = query.filter(
+            or_(
+                GovernmentNews.headline.ilike(term),
+                GovernmentNews.summary.ilike(term),
+                GovernmentNews.department.ilike(term),
+            )
+        )
+    total = query.count()
+    rows = (
+        query.order_by(GovernmentNews.published_date.desc().nullslast(), GovernmentNews.created_at.desc())
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+    return {
+        "total": total,
+        "items": [
+            {
+                "id": str(n.id),
+                "headline": n.headline,
+                "summary": n.summary,
+                "details": n.details,
+                "category": n.category,
+                "jurisdiction_scope": n.jurisdiction_scope,
+                "state_code": n.state_code,
+                "department": n.department,
+                "published_date": n.published_date.isoformat() if n.published_date else None,
+                "effective_date": n.effective_date.isoformat() if n.effective_date else None,
+                "source_name": n.source_name,
+                "source_url": n.source_url,
+                "verification_status": n.verification_status,
+                "related_scheme_slug": n.related_scheme_slug,
+            }
+            for n in rows
+        ],
+    }

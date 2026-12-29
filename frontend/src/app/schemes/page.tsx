@@ -109,7 +109,7 @@ export default function SchemesPage() {
               type="text"
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder={lang === "hi" ? "योजना या विभाग खोजें" : "Search scheme, keyword, ministry"}
+              placeholder={lang === "hi" ? "योजना या विभाग खोजें" : "Search schemes or ministries"}
               className="ja-input pl-9"
             />
           </div>

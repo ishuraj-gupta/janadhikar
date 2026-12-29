@@ -414,12 +414,23 @@ def ai_draft(
     today_str = datetime.now(timezone.utc).strftime("%d-%m-%Y")
 
     render_map = {**payload.fields, "date": payload.fields.get("date") or today_str}
+    optional_keys = {
+        str(f.get("key", "")).strip()
+        for f in (ver.fields_schema_json or [])
+        if isinstance(f, dict) and not f.get("required", True)
+    }
 
     def _replace(match: re.Match[str]) -> str:
         key = match.group(1).strip()
-        return str(render_map.get(key) or f"[{key}]")
+        val = str(render_map.get(key) or "").strip()
+        if val:
+            return val
+        return "" if key in optional_keys else f"[{key}]"
 
     rendered = re.sub(r"\{\{([a-zA-Z0-9_]+)\}\}", _replace, raw_body)
+    rendered = re.sub(r"(?m)^(?:Additional Notes|Details|अतिरिक्त विवरण|विवरण):\s*$\n?", "", rendered)
+    rendered = re.sub(r"[ \t]+\n", "\n", rendered)
+    rendered = re.sub(r"\n{3,}", "\n\n", rendered).strip()
 
     free_limit = settings.anon_draft_free_limit if user is None else None
     free_remaining = None

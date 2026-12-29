@@ -1621,4 +1621,83 @@ def sync_verified_flagship_schemes(db: Session) -> int:
 
     if added:
         db.commit()
+    seed_verified_government_news(db)
+    return added
+
+
+def seed_verified_government_news(db: Session) -> int:
+    """Idempotently seed Level-1 verified official portal reference notices."""
+    import hashlib
+    from app.models.models import GovernmentNews
+
+    now = datetime.now(timezone.utc)
+    baseline = [
+        {
+            "headline": "PM-KISAN e-KYC & Aadhaar Bank Seeding Verification Guidance",
+            "summary": "Farmers receiving PM-KISAN installments must ensure e-KYC and NPCI Aadhaar bank-account seeding are completed on pmkisan.gov.in.",
+            "details": "Official portal guidance states that installments are credited via Direct Benefit Transfer (DBT) only to Aadhaar-seeded bank accounts with completed e-KYC.",
+            "category": "agriculture",
+            "department": "Ministry of Agriculture & Farmers Welfare",
+            "source_name": "PM-KISAN Official Portal",
+            "source_url": "https://pmkisan.gov.in/",
+            "related_scheme_slug": "pm-kisan-samman-nidhi",
+        },
+        {
+            "headline": "National Scholarship Portal (NSP) One-Time Registration (OTR) Portal",
+            "summary": "Students applying for Central and State scholarships on scholarships.gov.in use One-Time Registration (OTR) for application tracking.",
+            "details": "Applicants should verify institute-level and district-level verification status directly on the official National Scholarship Portal.",
+            "category": "education",
+            "department": "Ministry of Electronics & Information Technology / NSP",
+            "source_name": "National Scholarship Portal",
+            "source_url": "https://scholarships.gov.in/",
+            "related_scheme_slug": "national-scholarship-portal-nsp",
+        },
+        {
+            "headline": "NSAP Old Age, Widow & Disability Pension Life-Certificate Verification",
+            "summary": "NSAP social-security pension beneficiaries can verify payment and sanction details through nsap.nic.in and state social welfare portals.",
+            "details": "Annual verification and bank account accuracy help avoid payment holds at treasury/PFMS level.",
+            "category": "pension",
+            "department": "Ministry of Rural Development",
+            "source_name": "NSAP Official Portal",
+            "source_url": "https://nsap.nic.in/",
+            "related_scheme_slug": "nsap-old-age-pension-ignoaps",
+        },
+        {
+            "headline": "CPGRAMS Central Public Grievance Redress & Monitoring Portal",
+            "summary": "Citizens facing unresolved Central or State public-service delays can submit formal grievances on pgportal.gov.in.",
+            "details": "CPGRAMS provides official tracking numbers and escalation channels across ministries and participating states.",
+            "category": "welfare",
+            "department": "Department of Administrative Reforms & Public Grievances",
+            "source_name": "CPGRAMS Official Portal",
+            "source_url": "https://pgportal.gov.in/",
+            "related_scheme_slug": None,
+        },
+    ]
+
+    added = 0
+    for item in baseline:
+        c_hash = hashlib.sha256(f"{item['source_url']}|{item['headline']}".encode("utf-8")).hexdigest()
+        if db.query(GovernmentNews).filter(GovernmentNews.content_hash == c_hash).first():
+            continue
+        db.add(
+            GovernmentNews(
+                headline=item["headline"],
+                summary=item["summary"],
+                details=item["details"],
+                category=item["category"],
+                jurisdiction_scope="national",
+                state_code=None,
+                department=item["department"],
+                published_date=now,
+                effective_date=now,
+                source_name=item["source_name"],
+                source_url=item["source_url"],
+                content_hash=c_hash,
+                verification_status="level_1_verified",
+                related_scheme_slug=item["related_scheme_slug"],
+            )
+        )
+        added += 1
+    if added:
+        db.commit()
     return added

@@ -197,7 +197,7 @@ function AssistantInner() {
 
       {/* Conversation Feed */}
       <div
-        className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 min-h-[380px] space-y-6 shadow-sm"
+        className="ja-card p-4 sm:p-6 min-h-[380px] space-y-6"
         aria-live="polite"
       >
         {turns.length === 0 ? (
@@ -459,8 +459,8 @@ function AssistantInner() {
           onChange={(e) => setInput(e.target.value)}
           placeholder={
             lang === "hi"
-              ? "अपनी समस्या यहां लिखें (हिंदी या अंग्रेजी में)..."
-              : "Ask about pension delays, PM-KISAN, scholarships, DBT, ration cards, or grievances..."
+              ? "अपनी समस्या या योजना लिखें..."
+              : "Describe your issue or scheme..."
           }
           className="flex-1 px-4 py-3 text-sm sm:text-base focus:outline-none bg-transparent"
         />

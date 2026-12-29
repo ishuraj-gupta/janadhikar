@@ -37,6 +37,7 @@ export function Footer() {
               <li><Link href="/problems" className="hover:text-emerald-300 transition-colors duration-150">{lang === "hi" ? "समस्या निदान इंजन" : "Problem Diagnosis Engine"}</Link></li>
               <li><Link href="/documents" className="hover:text-emerald-300 transition-colors duration-150">{lang === "hi" ? "आवेदन एवं पत्र जनरेटर" : "Application & Document Generator"}</Link></li>
               <li><Link href="/directory" className="hover:text-emerald-300 transition-colors duration-150">{lang === "hi" ? "राज्य व जिला निर्देशिका" : "State & District Directory"}</Link></li>
+              <li><Link href="/news" className="hover:text-emerald-300 transition-colors duration-150">{lang === "hi" ? "सरकारी समाचार व सूचनाएं" : "Government News & Notices"}</Link></li>
             </ul>
           </div>
 
