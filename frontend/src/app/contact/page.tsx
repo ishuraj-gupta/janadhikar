@@ -3,8 +3,11 @@
 import React, { useState } from "react";
 import { Mail, Send } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { useApp } from "@/context/AppContext";
+import { tx } from "@/lib/locale";
 
 export default function ContactPage() {
+  const { lang } = useApp();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [subject, setSubject] = useState("");
@@ -23,13 +26,19 @@ export default function ContactPage() {
         method: "POST",
         body: JSON.stringify({ name, email, subject, message }),
       });
-      setStatusMsg("Your inquiry has been received. Thank you for helping improve JanAdhikar.");
+      setStatusMsg(
+        tx(
+          lang,
+          "Your message has been received. Thank you for helping improve JanAdhikar.",
+          "आपका संदेश मिल गया। जनअधिकार को बेहतर बनाने में मदद के लिए धन्यवाद।",
+        ),
+      );
       setName("");
       setEmail("");
       setSubject("");
       setMessage("");
     } catch (err: any) {
-      setError(err.message || "Unable to submit contact inquiry.");
+      setError(err.message || tx(lang, "Unable to send the message.", "संदेश नहीं भेजा जा सका।"));
     } finally {
       setSubmitting(false);
     }
@@ -39,18 +48,22 @@ export default function ContactPage() {
     <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-6">
       <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm">
         <div className="flex items-center gap-2 text-primary text-sm font-semibold">
-          <Mail className="w-4 h-4" /> Contact JanAdhikar
+          <Mail className="w-4 h-4" /> {tx(lang, "Contact JanAdhikar", "जनअधिकार से संपर्क")}
         </div>
-        <h1 className="text-3xl font-bold text-secondary mt-2">Get in Touch</h1>
+        <h1 className="text-3xl font-bold text-secondary mt-2">{tx(lang, "Write to us", "हमें लिखें")}</h1>
         <p className="text-sm text-muted mt-2">
-          For feedback, institutional partnerships, accessibility requests, or DPDP privacy inquiries. (Do not send personal Aadhaar numbers, OTPs, or financial credentials.)
+          {tx(
+            lang,
+            "For feedback, partnerships, accessibility requests, or a privacy question. Do not send an Aadhaar number, OTP, or bank credential.",
+            "प्रतिक्रिया, साझेदारी, सुगम्यता अनुरोध या गोपनीयता प्रश्न के लिए। आधार नंबर, OTP या बैंक क्रेडेंशियल न भेजें।",
+          )}
         </p>
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label htmlFor="contact-name" className="block text-xs font-semibold text-secondary mb-1">
-                Full Name *
+                {tx(lang, "Full name *", "पूरा नाम *")}
               </label>
               <input
                 id="contact-name"
@@ -63,7 +76,7 @@ export default function ContactPage() {
             </div>
             <div>
               <label htmlFor="contact-email" className="block text-xs font-semibold text-secondary mb-1">
-                Email Address *
+                {tx(lang, "Email *", "ईमेल *")}
               </label>
               <input
                 id="contact-email"
@@ -78,7 +91,7 @@ export default function ContactPage() {
 
           <div>
             <label htmlFor="contact-subject" className="block text-xs font-semibold text-secondary mb-1">
-              Subject *
+              {tx(lang, "Subject *", "विषय *")}
             </label>
             <input
               id="contact-subject"
@@ -92,7 +105,7 @@ export default function ContactPage() {
 
           <div>
             <label htmlFor="contact-msg" className="block text-xs font-semibold text-secondary mb-1">
-              Message *
+              {tx(lang, "Message *", "संदेश *")}
             </label>
             <textarea
               id="contact-msg"
